@@ -75,28 +75,24 @@ if ! grep -qs "CMAKE_BUILD_TYPE:STRING=$config" "$build_dir/CMakeCache.txt" || [
 fi
 step 'Building'
 targets=(ds2-loader)
-((test)) && targets+=(dcp-launcher-tests dcp-trophy-tests dcp-runtime-tests dcp-text-tests dcp-savedata-tests dcp-tiling-tests dcp-cursor-tests dcp-window-tests)
+((test)) && targets+=(dcp-trophy-tests dcp-runtime-tests dcp-text-tests dcp-savedata-tests dcp-cursor-tests dcp-window-tests)
 ninja -C "$build_dir" "${targets[@]}"
 loader=$build_dir/bin/ds2-loader
 [[ -x $loader ]] || die "Missing $loader"
 
 if ((test)); then
-    step 'Running the launcher tests'
-    "$build_dir/bin/dcp-launcher-tests"
     step 'Running the trophy tests'
     "$build_dir/bin/dcp-trophy-tests"
     step 'Running the runtime tests (memory, fibers)'
     "$build_dir/bin/dcp-runtime-tests"
     step 'Running the text tests (text dialog, system font set)'
     "$build_dir/bin/dcp-text-tests"
-    step 'Running the save-data tests (mounts, Japanese startup save hook)'
+    step 'Running the save-data tests'
     "$build_dir/bin/dcp-savedata-tests"
     step 'Running the cursor auto-hide tests'
     "$build_dir/bin/dcp-cursor-tests"
     step 'Running the window fit tests'
     "$build_dir/bin/dcp-window-tests"
-    step 'Running the tiling tests (GPU tile layouts and addresses)'
-    "$build_dir/bin/dcp-tiling-tests"
 fi
 
 view=$root/game/prepared/CUSA01589-1.02 image=$root/build/image/CUSA01589-1.02

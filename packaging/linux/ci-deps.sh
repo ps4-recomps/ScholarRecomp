@@ -14,6 +14,8 @@ OPENSSL_VERSION=3.5.9
 OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
 SDL_VERSION=3.4.16
 SDL_SHA256=7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68
+FFMPEG_VERSION=7.1.1
+FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 VMA_VERSION=v3.4.0
 VMA_SHA256=8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a
 BOOST_VERSION=1.83.0
@@ -74,7 +76,7 @@ echo 'deb [signed-by=/usr/share/keyrings/ubuntu-toolchain-r.gpg] https://ppa.lau
     > /etc/apt/sources.list.d/ubuntu-toolchain-r.list
 apt-get update
 apt-get install -y --no-install-recommends \
-    clang-20 lld-20 libstdc++-14-dev make ninja-build pkg-config python3 perl file patchelf binutils rsync xz-utils bzip2 \
+    clang-20 lld-20 libstdc++-14-dev make ninja-build nasm pkg-config python3 perl file patchelf binutils rsync xz-utils bzip2 \
     desktop-file-utils libvulkan-dev libfreetype-dev libpng-dev zlib1g-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev \
     libxinerama-dev libxkbcommon-dev libwayland-dev libwayland-bin wayland-protocols libdrm-dev libgbm-dev \
@@ -167,11 +169,35 @@ fetch "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/
     "$SDL_SHA256" "$work/sdl.tar.gz"
 tar -xzf "$work/sdl.tar.gz" -C "$work"
 cmake_install "$work/SDL3-$SDL_VERSION" "$work/sdl" -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+licence SDL3 "$work/SDL3-$SDL_VERSION/LICENSE.txt"
 for feature in SDL_VIDEO_DRIVER_X11_DYNAMIC SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_LIBDECOR \
                SDL_AUDIO_DRIVER_PIPEWIRE_DYNAMIC SDL_AUDIO_DRIVER_PULSEAUDIO_DYNAMIC SDL_AUDIO_DRIVER_ALSA_DYNAMIC; do
     grep -rqs "#define $feature " "$work/sdl/include-config-release" ||
         die "SDL was configured without $feature (missing development package?)"
 done
+
+step "Minimal static LGPL FFmpeg $FFMPEG_VERSION (libSceAvPlayer H.264/HEVC + AAC)"
+fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256" "$work/ffmpeg.tar.xz"
+mkdir -p "$work/ffmpeg"
+tar -xf "$work/ffmpeg.tar.xz" -C "$work/ffmpeg" --strip-components=1
+(cd "$work/ffmpeg" &&
+    ./configure \
+        --prefix=/usr/local \
+        --cc=clang \
+        --enable-static --disable-shared --enable-pic \
+        --disable-programs --disable-doc --disable-debug \
+        --disable-avdevice --disable-avfilter --disable-postproc \
+        --disable-network --disable-autodetect \
+        --disable-everything \
+        --enable-protocol=file \
+        --enable-demuxer=mov \
+        --enable-parser=h264,hevc,aac \
+        --enable-decoder=h264,hevc,aac,mp3,pcm_s16le \
+        --enable-swscale --enable-swresample \
+        --enable-zlib >/dev/null &&
+    make -s -j"$(nproc)" >/dev/null &&
+    make -s install >/dev/null)
+licence ffmpeg "$work/ffmpeg/COPYING.LGPLv2.1"
 ldconfig
 
 printf '\nReady: Ubuntu 20.04 (%s), %s. Build with tools/package-linux.sh.\n' \

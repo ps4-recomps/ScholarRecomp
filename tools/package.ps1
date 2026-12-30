@@ -57,7 +57,7 @@ $BuiltInLicenses = [ordered]@{
 $StaticPackages = @('fmt', 'boost', 'robin-map', 'vulkan-memory-allocator', 'vulkan-headers', 'compiler-rt')
 # The packages whose DLLs may ship, each listed in packaging\licenses\THIRD-PARTY-LICENSES.txt. A DLL from any other
 # package stops the packaging until its licence has been reviewed and added there.
-$DllPackages = @('sdl3', 'freetype', 'libpng', 'zydis', 'xxhash', 'libc++', 'libwinpthread', 'zlib', 'bzip2',
+$DllPackages = @('sdl3', 'freetype', 'libpng', 'zydis', 'xxhash', 'libc++', 'libc++-runtime', 'libunwind', 'libwinpthread', 'zlib', 'bzip2',
     'harfbuzz', 'brotli', 'graphite2', 'pcre2', 'glib2', 'gettext-runtime', 'libiconv')
 $RootFiles = @('ds2-loader.exe', 'README.txt', 'LICENSE.txt')
 $ForbiddenNames = @('game', 'user', 'logs', 'cache', 'build', 'prepared', 'extracted', 'generated', 'rom', 'image', 'sce_sys', 'sce_module',

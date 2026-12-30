@@ -131,12 +131,12 @@ if (( ! skip_deps )); then
         cp -a "$src_dir/robin-map/include/tsl/." "$inc_dir/tsl/"
     fi
     if [[ ! -f $inc_dir/boost/version.hpp ]]; then
-        echo "[fetch] Boost 1.83.0 headers..."
-        boost_tar=$src_dir/boost_1_83_0.tar.bz2
+        echo "[fetch] Boost 1.87.0 headers..."
+        boost_tar=$src_dir/boost_1_87_0.tar.bz2
         [[ -f $boost_tar ]] || curl -fsSL --retry 3 -o "$boost_tar" \
-            https://archives.boost.io/release/1.83.0/source/boost_1_83_0.tar.bz2
+            https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.bz2
         mkdir -p "$src_dir/boost"
-        tar -xjf "$boost_tar" -C "$src_dir/boost" --strip-components=1 boost_1_83_0/boost
+        tar -xjf "$boost_tar" -C "$src_dir/boost" --strip-components=1 boost_1_87_0/boost
         cp -a "$src_dir/boost/boost" "$inc_dir/"
     fi
 

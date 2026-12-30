@@ -47,6 +47,10 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kShowFpsTitleKey, "0"},
     {kShowResolutionTitleKey, "0"},
     {kShowFrameCounterKey, "0"},
+    {kVirtualOnlineKey, "1"},
+    {kVirtualOnlineMessagesKey, "1"},
+    {kVirtualOnlineGhostsKey, "1"},
+    {kVirtualOnlineBloodstainsKey, "1"},
     {kLauncherXKey, ""},
     {kLauncherYKey, ""},
     {kLauncherWidthKey, ""},
@@ -236,4 +240,10 @@ extern "C" int dcp_text_language(const char* settings_file) {
     using namespace dcp;
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
     return TextLanguageId(settings.Get(kTextLanguageKey, kTextLanguages[0].key));
+}
+
+extern "C" int dcp_virtual_online(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    return settings.GetBool(kVirtualOnlineKey, true) ? 1 : 0;
 }

@@ -38,6 +38,7 @@ ${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0\n#define DCP_FILE_VERSION_S
 find_package(SDL3 CONFIG REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
 # Zydis (also used by the video core): decoding guest code for red-zone protection (src/redzone.c).
 find_package(Zydis REQUIRED)
 
@@ -67,6 +68,11 @@ set(DCP_RUNTIME_SOURCES
     src/runtime_savedata.c
     src/runtime_sema.c
     src/runtime_services.c
+    src/runtime_vonline.c
+    src/vonline_crypto.c
+    src/vonline_ghosts.c
+    src/vonline_messages.c
+    src/vonline_server.c
     src/runtime_thread.c
     src/runtime_time.c)
 # The built-in system font is assembled into runtime_font.c (.incbin): rebuild it when the font changes.
@@ -101,11 +107,11 @@ if (WIN32)
     # The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
     # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
     target_link_options(ds2-loader PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-    target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype Zydis::Zydis onecore bcrypt ws2_32 -pthread)
+    target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype Zydis::Zydis ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
 else()
     # -rdynamic: fault reports name host symbols (dladdr).
     target_link_options(ds2-loader PRIVATE -rdynamic)
-    target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype Threads::Threads ${CMAKE_DL_LIBS} m)
+    target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS} m)
 endif()
 
 # Optional FFmpeg backend for native libSceAvPlayer MP4 decoding (H.264/HEVC NV12 + AAC PCM16) on Linux/Windows.
@@ -129,9 +135,9 @@ target_compile_definitions(dcp-text-tests PRIVATE DCP_SOURCE_DIR="${CMAKE_SOURCE
 target_compile_options(dcp-text-tests PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
 if (WIN32)
     target_compile_definitions(dcp-text-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-    target_link_libraries(dcp-text-tests PRIVATE dcp_launcher dcpgpu atrac9 SDL3::SDL3 Freetype::Freetype onecore bcrypt ws2_32 -pthread)
+    target_link_libraries(dcp-text-tests PRIVATE dcp_launcher dcpgpu atrac9 SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
 else()
-    target_link_libraries(dcp-text-tests PRIVATE dcp_launcher dcpgpu atrac9 SDL3::SDL3 Freetype::Freetype Threads::Threads ${CMAKE_DL_LIBS} m)
+    target_link_libraries(dcp-text-tests PRIVATE dcp_launcher dcpgpu atrac9 SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS} m)
 endif()
 
 # Focused tests of the GPU tiling parameters and macro-tiled addresses against the game's own tiler (tools/test.ps1);

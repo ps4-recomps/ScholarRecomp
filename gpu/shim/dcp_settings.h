@@ -27,6 +27,10 @@ struct Values {
     std::atomic<int> frame_rate_cap{0}; ///< 0: 60 FPS (default); 30; 40; 120 (live vblank cap)
     std::atomic<int> button_prompts{0}; ///< 0: PlayStation, 1: Xbox (A/B/X/Y), 2: Nintendo (B/A/Y/X)
     std::atomic<bool> mouse_move{true}; ///< the left mouse button walks toward the cursor (src/runtime_pad.c)
+    std::atomic<bool> virtual_online{true}; ///< local in-process virtual online server (127.0.0.1 only)
+    std::atomic<bool> virtual_online_messages{true}; ///< show soapstone messages in Virtual Online (live)
+    std::atomic<bool> virtual_online_ghosts{true}; ///< show white-phantom player ghosts in Virtual Online (live)
+    std::atomic<bool> virtual_online_bloodstains{true}; ///< show bloodstains & death replays in Virtual Online (live)
     // Set by the presenter: sharpening ran on the last frame, the game's image and the window it is shown in.
     std::atomic<bool> rcas_applied{false};
     std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};

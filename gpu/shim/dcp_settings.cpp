@@ -88,6 +88,14 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.button_prompts = DcpGraphics::ParseButtonPrompts(value);
     } else if (key == "mouse_move") {
         v.mouse_move = ParseBool(value, v.mouse_move);
+    } else if (key == "virtual_online") {
+        v.virtual_online = ParseBool(value, v.virtual_online);
+    } else if (key == "virtual_online_messages") {
+        v.virtual_online_messages = ParseBool(value, v.virtual_online_messages);
+    } else if (key == "virtual_online_ghosts") {
+        v.virtual_online_ghosts = ParseBool(value, v.virtual_online_ghosts);
+    } else if (key == "virtual_online_bloodstains") {
+        v.virtual_online_bloodstains = ParseBool(value, v.virtual_online_bloodstains);
     } else if (key == "window_width") {
         v.requested_width = std::clamp(ParseInt(value, 0), 0, 16384);
     } else if (key == "window_height") {
@@ -285,6 +293,9 @@ void Load(const std::string& path) {
     if (const char* env = std::getenv("DCP_BUTTON_PROMPTS"); env && *env) {
         v.button_prompts = DcpGraphics::ParseButtonPrompts(env);
     }
+    if (const char* env = std::getenv("DCP_VIRTUAL_ONLINE"); env && *env) {
+        v.virtual_online = ParseBool(env, v.virtual_online);
+    }
     if (v.smaa) {
         std::printf("GPU: anti-aliasing SMAA\n");
     }
@@ -316,6 +327,10 @@ bool Save() {
         {"frame_rate_cap", std::to_string(v.frame_rate_cap.load())},
         {"button_prompts", ButtonPromptsKey()},
         {"mouse_move", flag(v.mouse_move)},
+        {"virtual_online", flag(v.virtual_online)},
+        {"virtual_online_messages", flag(v.virtual_online_messages)},
+        {"virtual_online_ghosts", flag(v.virtual_online_ghosts)},
+        {"virtual_online_bloodstains", flag(v.virtual_online_bloodstains)},
         {"show_fps", flag(v.show_fps)},
         {"overlay_scale", std::to_string(v.overlay_scale.load())},
         {"overlay_corner", std::to_string(v.overlay_corner.load())},

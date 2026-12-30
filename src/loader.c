@@ -770,6 +770,7 @@ int main(int argc, char **argv) {
     runtime_dcp_set_neo_mode(render_target.pro_memory);
     runtime_set_language(dcp_text_language(settings_file));
     runtime_pad_set_settings_file(settings_file);
+    runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir);
     if (content_profile) {
         FILE *profile=fopen(content_profile,"rb");
         unsigned char data[28];
@@ -912,6 +913,7 @@ int main(int argc, char **argv) {
     image = allocate(round_page(size) + code_room);
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
+    runtime_vonline_patch_image(image, size);
     if (!cpu_only && !dcpgpu_available()) puts("GPU: no video core in this build; running CPU-side only");
     else if (!cpu_only) {
         char title[128]="Dark Souls II: Scholar of the First Sin", serial[16]="UNKNOWN", sfo[4096];

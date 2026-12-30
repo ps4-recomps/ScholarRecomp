@@ -346,6 +346,19 @@ void OverlayTab() {
         ImGui::EndTable();
     }
 #endif
+    ImGui::SeparatorText("Online");
+    if (BeginRows("##online")) {
+        CheckRow("Virtual Online", s.virtual_online,
+                 "Runs a local in-process server (127.0.0.1 only, no internet) with soapstone messages, player "
+                 "ghosts, and bloodstains. Uncheck to start strictly offline. Applies on restart.");
+        CheckRow("Soapstone messages", s.virtual_online_messages,
+                 "Populate areas with curated and player-written soapstone messages.");
+        CheckRow("Player ghosts", s.virtual_online_ghosts,
+                 "Populate areas with ambient white-phantom player ghosts.");
+        CheckRow("Bloodstains", s.virtual_online_bloodstains,
+                 "Populate areas with bloodstains and red death-replay phantoms.");
+        ImGui::EndTable();
+    }
     ImGui::SeparatorText("About");
     if (BeginRows("##about")) {
         const auto& elf = Common::ElfInfo::Instance();

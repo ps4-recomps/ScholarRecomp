@@ -44,6 +44,11 @@ int dcpgpu_overlay_captures_input(void);
 uint32_t dcpgpu_frame_rate_cap(void);
 /* 1 while the left mouse button walks toward the cursor (mouse_move; live). */
 int dcpgpu_mouse_move(void);
+
+/* Virtual Online feature toggles (live atomics backed by ds2.ini / in-game overlay). */
+int dcpgpu_vonline_messages(void);
+int dcpgpu_vonline_ghosts(void);
+int dcpgpu_vonline_bloodstains(void);
 /* Controller button prompts layout: 0 = PlayStation, 1 = Xbox (A/B/X/Y), 2 = Nintendo (B/A/Y/X). */
 int dcpgpu_button_prompts(void);
 /* Notifies the video core that host code wrote into guest RAM (e.g. decoded video frames). */

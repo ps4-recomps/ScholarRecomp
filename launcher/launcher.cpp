@@ -99,6 +99,9 @@ constexpr char kShowFpsTitleHelp[] = "Shows the frame rate in the window title: 
 constexpr char kShowResolutionTitleHelp[] =
     "Shows the game's render resolution in the window title: Dark Souls II | 1920x1080";
 constexpr char kFrameCounterHelp[] = "Shows the frame rate and frame time in a corner of the game.";
+constexpr char kVirtualOnlineHelp[] =
+    "Virtual Online runs a local in-process server (127.0.0.1 only, no internet) that populates the world with "
+    "soapstone messages, player ghosts, and bloodstains. Choose Offline to start strictly offline as before.";
 
 std::vector<std::string> ListGpuNames() {
 #ifdef __ANDROID__
@@ -726,6 +729,7 @@ private:
                   kShowLauncherKey, false, "Off", "On");
 #else
         ui.Toggle("Show this launcher", kShowLauncherHelp, kShowLauncherKey, true, "Off", "On");
+        ui.Toggle("Online mode", kVirtualOnlineHelp, kVirtualOnlineKey, true, "Offline", "Virtual Online");
 #endif
         ui.EndRows();
     }
@@ -952,6 +956,13 @@ private:
         }
         ui.Combo("Menu & Subtitles", kTextLanguageHelp, kTextLanguageKey, kTextLanguages[0].key.data(), languages);
         ui.Toggle("Frame counter", kFrameCounterHelp, kShowFrameCounterKey, false, "Hidden", "Shown");
+        ui.Toggle("Online mode", kVirtualOnlineHelp, kVirtualOnlineKey, true, "Offline", "Virtual Online");
+        ui.Toggle("Soapstone messages", "Populate areas with curated and player-written soapstone messages.",
+                  kVirtualOnlineMessagesKey, true, "Off", "On");
+        ui.Toggle("Player ghosts", "Populate areas with ambient white-phantom player ghosts.",
+                  kVirtualOnlineGhostsKey, true, "Off", "On");
+        ui.Toggle("Bloodstains", "Populate areas with bloodstains and red death-replay phantoms.",
+                  kVirtualOnlineBloodstainsKey, true, "Off", "On");
 #ifndef __ANDROID__
         ui.Toggle("Frame rate in title", kShowFpsTitleHelp, kShowFpsTitleKey, false, "Off", "On");
         ui.Toggle("Render resolution in title", kShowResolutionTitleHelp, kShowResolutionTitleKey, false, "Off", "On");

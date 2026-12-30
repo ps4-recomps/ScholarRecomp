@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// dcp: camera motion vectors for FSR 3.1 (vk_temporal.h), from the scene depth and the current and previous
+// view-projection matrices of Diablo III's scene constants. Also writes the depth FSR reads (sample 0 of a
+// multisampled scene depth). DEBUG builds draw a check of the vectors into the output instead.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef SRC_MSAA
+layout(binding = 0) uniform texture2DMS depth_tex;
+#else
+layout(binding = 0) uniform texture2D depth_tex;
+#endif
+#ifdef DEBUG
+layout(binding = 1) uniform texture2D frame_tex;        // this frame, before FSR
+layout(binding = 2) uniform texture2D previous_tex;     // the previous frame, before FSR
+layout(binding = 3, rgba16f) uniform writeonly image2D out_img;
+#else
+layout(binding = 1, rg16f) uniform writeonly image2D motion_img; // pixels, previous - current
+layout(binding = 2, r32f) uniform writeonly image2D depth_out;
+#endif
+
+layout(push_constant) uniform Constants {
+    mat4 reproject; // previous clip space from current NDC
+    vec4 viewport;  // x scale, y scale, x offset, y offset: NDC to pixels, unjittered
+    vec2 depth_map; // z scale, z offset: NDC z to depth
+    vec2 jitter;    // this frame's viewport shift, pixels
+    vec2 size;      // pixels
+    uint mode;      // DEBUG: 1 motion over the frame, 2 |frame - reprojected previous| x 4
+};
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= int(size.x) || pixel.y >= int(size.y)) {
+        return;
+    }
+    const float depth = texelFetch(depth_tex, pixel, 0).r;
+    // The depth was rasterised through a viewport shifted by the jitter: its unjittered position.
+    const vec2 center = vec2(pixel) + 0.5 - jitter;
+    const vec2 ndc = (center - viewport.zw) / viewport.xy;
+    const float z = (depth - depth_map.y) / depth_map.x;
+    const vec4 previous = reproject * vec4(ndc, z, 1.0);
+    vec2 previous_pixel = center;
+    if (previous.w > 1e-6) {
+        previous_pixel = previous.xy / previous.w * viewport.xy + viewport.zw;
+    }
+    const vec2 motion = previous_pixel - center;
+#ifdef DEBUG
+    const vec4 current = texelFetch(frame_tex, pixel, 0);
+    vec3 color;
+    if (mode == 2) {
+        // The previous frame was jittered by its own offset: compare nearest pixels.
+        const ivec2 from = ivec2(floor(vec2(pixel) + 0.5 + motion));
+        vec3 prev = vec3(0.0);
+        if (all(greaterThanEqual(from, ivec2(0))) && all(lessThan(from, ivec2(size)))) {
+            prev = texelFetch(previous_tex, from, 0).rgb;
+        }
+        color = abs(current.rgb - prev) * 4.0;
+    } else {
+        // Red/green: horizontal/vertical motion, grey for none, 64 pixels to full scale.
+        color = mix(current.rgb, vec3(0.5) + vec3(motion / 128.0, 0.0), 0.75);
+    }
+    imageStore(out_img, pixel, vec4(color, 1.0));
+#else
+    imageStore(motion_img, pixel, vec4(motion, 0.0, 0.0));
+    imageStore(depth_out, pixel, vec4(depth));
+#endif
+}

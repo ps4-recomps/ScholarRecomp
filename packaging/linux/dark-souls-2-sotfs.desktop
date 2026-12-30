@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Dark Souls II: Scholar of the First Sin
+Comment=Native Linux port of Dark Souls II: SotFS (bring your own PS4 game package)
+Exec=AppRun
+Icon=dark-souls-2-sotfs
+Categories=Game;
+Terminal=false
+StartupWMClass=ds2-loader
+Actions=Launcher;
+
+[Desktop Action Launcher]
+Name=Show launcher
+Exec=AppRun --launcher

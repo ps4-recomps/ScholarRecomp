@@ -1,0 +1,41 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Dark Souls II: Scholar of the First Sin",
+  "system": "PS4",
+  "type": "recomp",
+  "original": {
+    "revision": "01.02",
+    "serial": "CUSA01589"
+  },
+  "project": "ScholarRecomp",
+  "status": "in-development",
+  "targets": [
+    "Android",
+    "Linux",
+    "Windows"
+  ],
+  "toolchain": "ds2-recomp (x86-64 -> ARM64 AOT) + shadPS4-derived Vulkan video core",
+  "approach": "Direct x86-64 to ARM64 AOT static recompilation on ARM64 (Android zero-game-code APK with on-device builder) and native x86-64 execution on Linux/Steam Deck and Windows through Orbis HLE and a shadPS4-derived Vulkan 1.3 renderer",
+  "maintainers": [
+    {
+      "name": "ps4-recomps",
+      "link": "https://github.com/ps4-recomps"
+    }
+  ],
+  "links": [
+    {
+      "label": "Repository",
+      "url": "https://github.com/ps4-recomps/ScholarRecomp"
+    }
+  ],
+  "tags": [
+    "ARM64",
+    "Android",
+    "Steam Deck",
+    "Vulkan",
+    "GSR2",
+    "FSR1",
+    "launcher"
+  ],
+  "notes": "Playable native port for Android ARM64 (on-device static recompiler, zero-game-code APK), Steam Deck / Linux x86-64 (AppImage with native FFmpeg cutscenes), and Windows x64. Requires the user's own legally obtained PS4 CUSA01589 dump; no game files are included."
+}

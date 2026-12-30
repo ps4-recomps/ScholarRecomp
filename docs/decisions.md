@@ -1,0 +1,90 @@
+# Decisions
+
+Irreversible or expensive choices for `ds2-sotfs`, newest last.
+
+## D1 — Target the PS4 build (`CUSA01589` v1.02) on top of the forked `d3` runtime (accepted, 2026-12-29)
+
+**Context:** [01-research](01-research.md). Both the Steam PC DX11 install and PS4 `CUSA01589` (base 1.00 + patch 1.02) fake PKGs were measured directly.
+
+**Decision:**
+- Base the port on **PS4 `CUSA01589` v1.02** (`eboot.bin` + `libc.prx` + `libSceFios2.prx`).
+- Fork `d3` (Dragon's Crown Pro PC / shadPS4 lineage, GPL-2.0-or-later) to reuse its battle-tested Orbis HLE runtime (`src/runtime_*.c`), decoupled Vulkan video core (`dcpgpu`), PKG installer, and test tooling.
+- Keep the Steam PC DX11 installation strictly as a **reverse-engineering reference** (3,569 RTTI class names vs. stripped PS4 `eboot.bin`).
+
+**Rejected:** Steam PC (`DarkSoulsII.exe`) as the static-recomp source — blocked by **Arxan GuardIT** (2.70 MB obfuscated `.text[1]`, 4,387 `jmp` + 84 `call` splices, `VirtualProtect` / `AddVectoredExceptionHandler` / `GetThreadContext` anti-tamper). Xbox 360 (`ReXGlue`) — old-gen DX9/30 FPS edition, out of scope.
+
+## D2 — Nothing derived from dumps or firmware is committed (carried over from `d3`, 2026-12-29)
+
+**Decision:** Never commit `.pkg`, `.bin`, `.elf`, `.self`, `.prx`, `.sprx`, `.sfo`, `.bnd`, `.bdt`, `.bhd`, `.mp4`, `.fsb`, `.fev`, prepared images, generated lifted code, shader caches, analysis DBs, screenshots, logs, or saves. Keep `rom/` read-only. Never commit local paths or machine identifiers.
+
+## D3 — Dual execution backends: x86-64 native oracle + pluggable ARM64 AOT static lifter (accepted, 2026-12-29)
+
+**Context:** [architecture](architecture.md). Our first-class targets are **Android (ARM64)** and **macOS (Apple Silicon)**, with **iOS (no JIT)** and **Steam Deck (Linux x86-64)** as follow-ups.
+
+**Decision:**
+- Keep the x86-64 native loader (`src/loader.c`) for **Phase 0 bring-up**, **Steam Deck**, and **differential verification**.
+- Introduce an explicit execution-engine boundary so an **ARM64 AOT static recompiler** (lifting `eboot.bin`'s 117,621 `.eh_frame_hdr` FDEs + bundled PRXs) plugs into the exact same `src/runtime_*.c` and `dcpgpu` contracts in Phase 1.
+- Evaluate direct x86-64→ARM64 assembly lifting vs. sharded LLVM IR lifting on a small Phase 1 vertical slice (focused on DS2's 691k AVX1 instructions and iOS static-linking constraints) before locking the lifter implementation.
+
+## D4 — Keep internal `dcp_*` / `dcpgpu` identifiers (carried over from `d3` D10, 2026-12-29)
+
+**Decision:** Rename user-facing binaries (`ds2-loader`), settings (`ds2.ini`), logs (`ds2port_*.log`), launcher branding, and game profiles to Dark Souls II: SotFS, while keeping internal `dcp_*` / `DCP_*` / `dcpgpu` symbols intact to avoid gratuitous churn and simplify porting upstream fixes from `d3` / `shadPS4`.
+
+## D5 — Offline-only runtime; `libSceAvPlayer` stubbed first (accepted, 2026-12-29)
+
+**Decision:** All PSN / matchmaking / signaling / voice-chat libraries stay offline-stubbed (`src/runtime_offline.c`, extended with `libSceNpSignaling`, `libSceNpCommon`, `libSceAudioIn`). `libSceAvPlayer` (16 imports, used only for `movie/prologue.mp4`) is stubbed in `src/runtime_avplayer.c` for Phase 0 bring-up and replaced with native decoding (VideoToolbox / MediaCodec / FFmpeg) in a later phase.
+
+## D6 — Direct x86-64 → ARM64 AOT assembly lifter (`ds2-recomp`) with pinned guest registers & universal HLE trampoline (accepted, 2026-12-29)
+
+**Context:** CFG-guided Zydis analysis of `boot.bin` (`eboot.bin` + `libc.prx` + `libSceFios2.prx`) established exact static metrics: 123,514 functions (120,435 FDEs + 3,079 extra leaf/vtable functions) + 749 PLT stubs, 5,889,612 reachable instructions, only 371 unique mnemonics, 681,316 AVX1 instructions (99.0% 128-bit XMM, only 6,768 256-bit YMM), 67 legacy SSE, 1,636 `lock` atomics, 6,638 `gs:[0]` TLS loads (0 `fs:`), 2,106 PIC switch jump tables, and 0 variadic HLE imports.
+
+**Decision:**
+- Implement **`recomp/` (`ds2-recomp`)** in C++20 + Zydis as a **direct x86-64 → ARM64 AOT assembly emitter** producing sharded `.s` files assembled by Clang into static `.a`/`.o` archives (zero JIT, fast seconds-scale rebuilds, full iOS/macOS/Android compatibility).
+- **Pinned ARM64 Guest ABI:** `X0..X15` = `RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8..R15` (guest stack in `X4`, separate from host `SP`); `X16, X17, X24, X25` = intra-instruction scratch; `X18` untouched (Apple Silicon / Android SCS safe); `X26` = guest `image_base` (PIE-safe); `X27` = guest TLS base (`gs:[0]` in 1 instruction); `X28` = `GuestContext*` (`ymm_hi[16]`, x87 stack, `mxcsr`, `df`, `pf`, dispatch table); `V0..V15` = `XMM0..XMM15`; `V16..V23` = NEON scratch.
+- **Hybrid native call/return:** Each non-leaf prologue pushes `{x30, expected_guest_ret}` (`stp x30, x16, [sp, #-16]!`); `ret` pops guest return VA from `[x4]` and executes hardware `ret` on match (fast RAS/BTB path) or branches to `ds2_ret_mismatch` → indirect dispatch on mismatch (`push+ret` / `longjmp` safe).
+- **Universal SysV-AMD64 ↔ AAPCS64 HLE trampoline:** Because 0 host HLE imports are variadic and both ABIs pass up to 6 integer args and 8 FP args in registers, a single trampoline marshals `RDI..R9` + guest stack args `[RSP+8..]` + `XMM0..7` → `X0..X7` + stack + `V0..V7`, invokes the host C function, and writes back `X0`→`RAX`, `X1`→`RDX`, `V0`→`XMM0`.
+- **Verification:** Cross-compile ARM64 differential test harnesses with Android NDK Clang and run them on real ARM64 hardware (`adb`) against native Windows x86-64 oracle execution.
+
+## D7 — Android Vulkan binary-fence synchronization & surgical `Precise` readbacks (accepted, 2026-12-29)
+
+**Context:** Live profiling on Android 13 / Snapdragon 8 Gen 2 (Adreno 740 + Mesa Turnip KGSL) revealed two major bottlenecks that capped heavy outdoor vistas (Dragon Aerie) at ~16.4 FPS and caused Dark Souls II's dynamic quality scaler to shed Depth of Field and Bloom:
+1. Unpatched Mesa Turnip KGSL drivers (prior to upstream Mesa MR !44838) poll pending timeline points with `timeout = 0` inside both `vkGetSemaphoreCounterValue` and `vkQueueSubmit` (`vk_sync_timeline_gc`), which KGSL treats as an indefinite blocking wait, serializing CPU and GPU on every submit and stalling Adreno 740 at ~401 MHz.
+2. Under `GpuReadbacksMode::Precise` (required for DS2 FaceGen compute shader `0x3d5ebf4e` on load and Character Creator), `ExecuteCopyShaderHLE` (`0xfefebf9f`) marked 4 KiB pages shared with CPU-read buffers `PROT_NONE`, triggering 15–25 synchronous `scheduler.Finish()` readback faults per frame during steady-state gameplay.
+
+**Decision:**
+- Under `#ifdef __ANDROID__`, replace Vulkan timeline semaphores (`MasterSemaphore`, `Frame::ready_semaphore`, `BufferCache::SubmitPendingArenaBinds`) with standard binary `VkFence` pools completed asynchronously by a dedicated watcher thread (`dcp:VkSemWatch` using finite 100 ms waits) and per-frame / sparse-bind binary `VkSemaphore`s, and wait on present completion outside `Scheduler::submit_mutex`. Keep the desktop/x86-64 timeline semaphore path untouched.
+- Keep `GpuReadbacksMode::Precise` enabled by default, but skip `PROT_NONE` read-fault arming specifically on `ExecuteCopyShaderHLE` destinations (preserving GPU coherency bits and full `Precise` readbacks for FaceGen and all real shaders), flush `scheduler.WaitHostCopies()` before arming `PROT_NONE` so `ParallelCopies` cannot deadlock, and enable `DCP_HOT_PAGES` (8 MiB cap) + `DrawPipeline | ThreadedRecording | ParallelCopies` (`0ULL`) by default on Android.
+
+## D8 — Fragment FP16 FSR 1.0 / RCAS & live `SceneTargets` scaling (temporal GSR 2 / FSR 3.1 deferred) (accepted, 2026-12-29)
+
+**Context:** On Adreno 740, compute-shader FSR 1.0 writing to `R16G16B16A16Sfloat` storage images disables UBWC tiled compression and doubles bandwidth, while `SceneTargets::NativeAccess` previously blitted reduced proxies up to 1080p with `vk::Filter::eNearest` before `Presenter::PrepareFrame` ever saw them. Temporal upscalers (Snapdragon GSR 2 and vendored AMD FSR 3.1) require DS2-specific camera View-Projection matrix extraction, world-draw Halton jitter injection, pre-UI scene-boundary interception, and reactive/dynamic-object masking.
+
+**Decision:**
+- Hand reduced `vo_surface` scene proxies directly from `Rasterizer::SampleSceneProxy` into `Presenter::PrepareFrame` (zero intermediate resolve blit) and render AMD FSR 1.0 (`EASU`, `RCAS` with denoise, and single-pass `Linear + RCAS` stretch) via FP16 fragment shaders (`fsr.frag`) into `R8G8B8A8Srgb` color attachments (keeping UBWC compression, sRGB shadow precision, and 4 B/px bandwidth; compute path kept as fallback for HDR or `DCP_FSR_FRAG=0`).
+- Expose live `scene_resolution` (`1080p / 900p / 720p / 600p / 540p`), `upscaler` (`off` / `fsr1` / `gsr2`), `rcas`, `rcas_strength`, and `frame_rate_cap` (`30 / 40 / 60 / 120 FPS`, with Android `preferredDisplayModeId` refresh-rate matching for even 40 FPS pacing on 120 Hz panels) in `ds2.ini` and the `R3+L2` / `Insert` in-game overlay.
+- Implement **Snapdragon GSR 2 (Temporal)** (`vk_ds2_gsr2.cpp`, Qualcomm BSD-3 2-pass shaders with MRT fragment output for Adreno UBWC) hooked at DS2's pre-UI FXAA pass 1 (`ps 0xa3de0b68`, skipping FXAA pass 2 `0xdd66c6ad`), reading DS2's 320-byte G-buffer vertex camera CB (Forward-Z Projection + View + world position) for relative-position double-precision camera reprojection + 3×3 moving-object depth rejection + Halton viewport jitter, leaving all HUD/UI rendering at crisp native 1080p.
+
+## D9 — Android `libmediandk` AvPlayer & user-built Xbox/Nintendo button-prompt overrides (accepted, 2026-12-29)
+
+**Context:** Dark Souls II uses `libSceAvPlayer` for `movie/prologue.mp4` (1920×1080 H.264 + 6-channel 48 kHz AAC) and renders all controller button prompts from sheet 0 (`FeFont_Big_0000` / `FeFont_Small_0000`, 512×512 BC3/DXT5) inside `font/<lang>/fefont_{big,small}.fontbnd.dcx`, whose `.ccm` UV tables are byte-for-byte identical between PS4 and Steam PC. Committing copyrighted prompt textures violates [D2](decisions.md).
+
+**Decision:**
+- Implement `#ifdef __ANDROID__` hardware video/audio decoding directly in `src/runtime_avplayer.c` using Android NDK `libmediandk` (`AMediaExtractor` + `AMediaCodec`, zero extra third-party binaries, `DCP_AVPLAYER_STUB=1` escape hatch), keeping all guest allocator/event callbacks on the calling game thread and invalidating GPU memory via `dcpgpu_invalidate_memory` around NV12 copies.
+- Keep zero copyrighted prompt textures in the repository: ship `tools/build_button_prompts.py`, which reads the owner's own prepared PS4 dump and Steam PC DX11 installation to build PS4 `Thin1DThin`-swizzled `xbox` (Start/Back aligned to PS4 OPTIONS/Touchpad) and `nintendo` (`Y↔X` and `B↔A` swapped) font packs under git-ignored `<user_dir>/prompts/<layout>/`. `src/runtime_file.c` transparently redirects `/app0/font/...` reads when `button_prompts` is set to `xbox` or `nintendo` in `ds2.ini` or the handheld-scaled `R3+L2` settings overlay.
+
+## D10 — Zero-game-code APK via in-process AArch64 encoder (`DS2AOT01`) & on-device Android builder (accepted, 2026-12-29)
+
+**Context:** Statically linking all 34 lifted ARM64 game shards into `libmain.so` embeds game-derived machine code directly inside the APK (making public APK distribution impossible under [D2](decisions.md)). Bundling LLVM/Clang inside an APK is heavy (+120 MiB) and runs afoul of Android 10+ SELinux `app_data_file:execute` denials on both subprocess `execve()` and `dlopen()` of shared objects written to `filesDir`.
+
+**Decision:**
+- Implement a self-contained, single-pass in-process AArch64 binary assembler (`recomp/arm64_asm.h/.cpp`) covering every ARM64 instruction emitted by `ds2-recomp`, verified bit-for-bit against Android NDK Clang across all 32 DS2 shards (`21,154,962 / 21,154,962` 32-bit words, `0` mismatches via `ds2-recomp verify-asm-dir`).
+- Emit a flat, reloc-free executable bundle format **`DS2AOT01`** (`recomp/runtime/aot_bundle.h`, `game_aot.bin`) whose contiguous ~81 MiB code section stays well within ARM64's ±128 MiB `B`/`BL` direct branch range and begins with a 256-byte runtime bridge (9 host pointers + 5 direct veneers). `src/loader_aot.c` (`-DDCP_AOT_DYNAMIC=1`) loads `game_aot.bin` via W^X anonymous `mmap(RW) → pread → patch 9 pointers → __builtin___clear_cache → mprotect(PROT_READ|PROT_EXEC)`, requiring zero `dlopen()` of writable storage and zero game code inside `libmain.so`.
+- Unify the pre-game launcher and on-device builder across Windows, Linux/Steam Deck, macOS, and Android using the shared **SDL3 + Dear ImGui + TRG Launcher** (`launcher/launcher.cpp`, `launcher/host.cpp`, `launcher/aot_builder.h/.cpp`, `recomp/`, `Zydis`, `BoringSSL libcrypto`) compiled directly into the single zero-game-code `libmain.so` (`11.88 MiB` stripped APK), with thin OS file-picker hooks (Win32/AppleScript/zenity on desktop, Android SAF `ParcelFileDescriptor` + `Package::OpenFd` in `Ds2Activity.java`) and live `ds2.ini` editing (`scene_resolution`, `upscaler`, `rcas`, `frame_rate_cap`, `button_prompts`) matching the in-game `R3+L2` overlay.
+
+## D11 — Minimal static LGPL FFmpeg `AvPlayer` & Steam Deck x86-64 AppImage (accepted, 2026-12-29)
+
+**Context:** Linux x86-64 and Steam Deck lack Android's `libmediandk` and previously fell back to the stub `src/runtime_avplayer.c`, skipping `movie/prologue.mp4`. Linking against a distro's full shared `libavformat`/`libavcodec` drags 80+ transitive codec/GUI libraries (`librsvg`, `libicudata`, `libgnutls`, `libkrb5`, etc., >100 MiB) into the AppImage and collides across distro FFmpeg SONAME versions (Debian 11 `libavcodec.so.58` vs. SteamOS `libavcodec.so.62`).
+
+**Decision:**
+- Add a native FFmpeg `libSceAvPlayer` backend (`#ifdef DCP_AVPLAYER_FFMPEG` in `src/runtime_avplayer.c`, auto-enabled when `pkg-config` finds `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` in `CMakeLists.txt`), sharing the exact buffer pool, ready FIFOs, A/V sync clock, and PS4 NV12 / PCM16 ABI handlers with the Android `libmediandk` backend (`#ifdef DCP_AVPLAYER_NATIVE`) and supporting both FFmpeg 4.x/5.x and FFmpeg 6/7 `AVChannelLayout` APIs.
+- Build the Steam Deck / Linux release AppImage (`DarkSouls2SotFS-v0.1.0-x86_64.AppImage`, `17 MiB`, max GLIBC `2.30`) inside Steam Linux Runtime 3.0 (`sniper`, glibc 2.31 baseline) with Clang 19 + static SteamRT GCC 14 `libstdc++.a` and a minimal static LGPL-2.1 FFmpeg (`mov` demuxer + `h264`/`hevc`/`aac`/`mp3`/`pcm_s16le` decoders + `swscale`/`swresample` with AVX2 SIMD), eliminating both `libstdc++.so.6` and FFmpeg SONAME compatibility issues across SteamOS and desktop Linux distributions.

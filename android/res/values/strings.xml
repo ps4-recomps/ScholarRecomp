@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_launcher_short">Launcher</string>
+    <string name="shortcut_launcher_long">Open Launcher &amp; Settings</string>
+</resources>

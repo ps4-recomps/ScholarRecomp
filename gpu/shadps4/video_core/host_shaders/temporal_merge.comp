@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// dcp: temporal AA (vk_temporal.h): FSR's output takes the frame's alpha (data Diablo III keeps there; FSR writes 1)
+// and, when it replaces the game's display copy (upscaling), that copy's red/blue swap.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform texture2D frame_tex;
+layout(binding = 1, rgba16f) uniform image2D output_img;
+
+layout(push_constant) uniform Constants {
+    uvec2 size;       // output pixels
+    vec2 alpha_scale; // frame pixels per output pixel (the rendered rectangle over the output)
+    uint swap_rb;
+    uint linearize;   // the result is blitted into an sRGB display buffer, which the game's copy writes unencoded
+};
+
+vec3 SrgbToLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), size))) {
+        return;
+    }
+    const vec4 result = imageLoad(output_img, pixel);
+    const float alpha = texelFetch(frame_tex, ivec2((vec2(pixel) + 0.5) * alpha_scale), 0).a;
+    vec3 color = swap_rb != 0u ? result.bgr : result.rgb;
+    if (linearize != 0u) {
+        color = SrgbToLinear(clamp(color, 0.0, 1.0));
+    }
+    imageStore(output_img, pixel, vec4(color, alpha));
+}

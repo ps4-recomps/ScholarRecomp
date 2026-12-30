@@ -1,0 +1,69 @@
+# 01 — Research: Dark Souls II: Scholar of the First Sin (PC vs. PS4 Evaluation)
+
+Measured directly on the owner's legally obtained Steam PC installation and PS4 `CUSA01589` (base v1.00 + patch v1.02) packages.
+
+## TL;DR
+
+- **Source binary chosen: PS4 (`CUSA01589` v1.02)** ([D1](decisions.md)).
+- **Why PC (`DarkSoulsII.exe`, DX11) was rejected as the static-recomp source:** While its main `.text[0]` (17.45 MB, 95,434 `.pdata` functions, 408 imports, clean 12.7 MB DXBC SM5 shaders) looks attractive on paper, it is heavily protected by **Arxan GuardIT anti-tamper** in addition to SteamStub (`.bind`). A second `.text` section (`0x1aaf000`, 2.70 MB, obfuscated/high-entropy) receives **4,387 `jmp`s and 84 `call`s** from `.text[0]`, paired with dedicated `KERNEL32.DLL` imports for `AddVectoredExceptionHandler`, `RemoveVectoredExceptionHandler`, `GetThreadContext`, `VirtualProtect`, `VirtualQuery`, `HeapLock`, `HeapWalk`, and `HeapUnlock`. Stripping 4,471 inline self-modifying/VEH integrity guards before static lifting is prohibitive.
+- **PC remains valuable as an RE reference:** `DarkSoulsII.exe` retains **3,569 C++ RTTI class descriptors (`AV`)** and 76 struct descriptors (`AU`), whereas PS4 `eboot.bin` is stripped (0 mangled names).
+- **Why PS4 (`CUSA01589` v1.02) is ideal:** Completely unobfuscated relocatable `ET_SCE_DYNEXEC`, **117,621 `.eh_frame_hdr` FDEs** giving exact function boundaries over a **24.90 MB** `.text` span, no `libSceFiber`/`libSceUlt`/`libSceNgs2`, and near-complete runtime overlap with the forked `d3` Orbis runtime + `dcpgpu` Vulkan core.
+
+---
+
+## Side-by-Side Binary Measurements
+
+| Metric | PC Steam (`DarkSoulsII.exe`) | PS4 (`CUSA01589` v1.02 `eboot.bin`) |
+|---|---|---|
+| Binary size | 28,200,992 B (28.20 MB) | 37,568,912 B (37.57 MB) |
+| Anti-tamper / DRM | SteamStub (`.bind`, 206 KB, entry `0x1d43310`) + **Arxan** (`.text[1]`, 2.70 MB, 4,471 splices) | **None** (`ET_SCE_DYNEXEC`, entry `0x5dc2a0`) |
+| True `.text` code span | 17.45 MB (4,611,904 ins in `.text[0]`) | **24.90 MB** (`0xa0`–`0x17bf280`, 6,474,380 ins, 402 unique mnemonics) |
+| Function boundary metadata | 95,434 `.pdata` runtime functions | **117,621 `.eh_frame_hdr` FDEs** |
+| Bundled modules | `fmodex64.dll`, `fmod_event64.dll`, `fmod_event_net64.dll`, `steam_api64.dll` | `libc.prx` (752 KB code, 2,164 FDEs), `libSceFios2.prx` (310 KB code, 650 FDEs) |
+| Static TLS (`PT_TLS`) | Win64 TLS | 1,888 B (`filesz=0`, `align=16`) |
+| RTTI / symbols | 3,569 `AV` + 76 `AU` RTTI descriptors | Stripped (0 mangled names) |
+| Audio stack | FMOD Ex (`.fev` / `.fsb`) | FMOD + `libSceAjm` (12) + `libSceAudioOut` (6); no `Ngs2` |
+| Fibers / Ult | Win32 threads | Standard `scePthread`; no `libSceFiber`, no `libSceUlt` |
+| Cutscenes | `movie/prologue.wmv` (516 MB) | `movie/prologue.mp4` (510 MB, via `libSceAvPlayer`) |
+| Shaders | 12.7 MB DXBC SM5 (`*_SM5.bnd`) | 11.5 MB PSSL/GCN (`shader/*_sm5.bnd`, `shader/simple_sm5/*.fxo`) |
+
+---
+
+## PS4 `eboot.bin` (v1.02) Instruction Profile (True `.text` Span)
+
+Measured across the `.eh_frame_hdr` code span (`0xa0`–`0x17bf280`, 24.90 MB, 6,474,380 instructions):
+
+| Group | Count | Notes |
+|---|---|---|
+| VEX / AVX1 (`v*`) | 691,735 | Standard AMD Jaguar AVX1; key lowering target for ARM64 NEON |
+| BMI1 (`bextr` / `andn` / `tzcnt`) | 1,537 / 518 / 358 | Cleanly liftable to ARM64 bitfield/CLZ/RBIT ops |
+| `lzcnt` / `movbe` / `popcnt` | 320 / 301 / 14 | Standard ARM64 `CLZ` / `REV` / `CNT` |
+| `lock`-prefixed atomics | 1,443 | Requires acquire/release barriers on ARM64 |
+| `fs:` operands (TLS) | 6,638 | `PT_TLS` 1,888 B BSS; handled by guest TCB slot |
+| `x87` FPU | 570 | Small footprint (mostly CRT/math edge cases) |
+| `rdtsc` / `rdtscp` / `cpuid` | 1,511 / 1 / 4 | Routed to monotonic host clock / constant Jaguar feature bits |
+| SSE4a / BMI2 / TBM / XOP / FMA4 / `syscall` | **0** | None present in `.text` |
+
+---
+
+## PS4 Import Surface vs. Forked `d3` Runtime
+
+Across `eboot.bin` + `libc.prx` + `libSceFios2.prx`: **713 unique imports** across 41 libraries.
+
+- **Bundled (225):** `libc` (189), `libSceFios2` (21), `libSceLibcInternal` (15 of 16; remaining data symbol `ZT4ODD2Ts9o` is in `runtime.c`).
+- **Graphics (57, 100% in `dcpgpu`):** `libSceGnmDriver` (50/50), `libSceVideoOut` (7/7).
+- **Core OS / Audio / Input / Saves (already in `src/runtime_*.c`):** `libkernel`, `libScePosix`, `libSceAjm` (12), `libSceAudioOut` (6), `libScePad` (9, incl. `ResetOrientation`), `libSceSaveData` (11, incl. `SaveDataMemory`), `libSceRtc` (9), `libSceUserService` (6), `libScePlayGo` (7), `libSceMouse` (4), `libSceDiscMap` (2), `libSceSystemService` (4), `libSceAppContent` (2), `libSceSysmodule` (3), dialogs (`Ime`, `Msg`, `SaveData`, `Common`), `libSceNpTrophy` (7).
+- **New functional library (16):** `libSceAvPlayer` — all 16 NIDs resolved (`Init`, `PostInit`, `AddSource`, `StreamCount`, `GetStreamInfo`, `EnableStream`, `Start`, `Stop`, `Pause`, `Resume`, `SetLooping`, `IsActive`, `CurrentTime`, `GetAudioData`, `GetVideoDataEx`, `Close`), used solely for `movie/prologue.mp4`. Stubbed in `src/runtime_avplayer.c` for Phase 0 bring-up.
+- **Additional offline-stubbed libraries (12):** `libSceNpSignaling` (7), `libSceAudioIn` (3), `libSceNpCommon` (2) — added to `src/runtime_offline.c`.
+
+---
+
+## Phase 0 x86-64 Bring-up Findings (`CUSA01589` v1.02)
+
+Verified end-to-end boot from logos → title screen → offline PSN dialogs → save creation (`GAME0000`) → main menu → `movie/prologue.mp4` → Things Betwixt (`m10_02_00_00`) waking cutscene (`scn100200`) → live 1080p 60 FPS 3D gameplay with FMOD + ATRAC9 audio (~2.33 GiB live direct memory, 305 files opened, 542k+ draws, 0 missing pipelines):
+
+1. **`sceNpRegisterStateCallback` return value (`src/runtime_services.c`):** DS2's startup (`0x5cbf30 → 0xc9be30 → 0xca49a0`) checks `sceNpRegisterStateCallback(...) == 0` (`SCE_OK`). Returning a non-zero callback ID aborted network/session init before `[0x2193d60]` was populated, causing a null dereference at `0x11ae78`. Fixed by binding `sceNpRegisterStateCallback` to `np_register_ok` returning `0`.
+2. **`libSceAvPlayer` event callback delivery (`src/runtime_avplayer.c`):** DS2 registers an event callback in `SceAvPlayerInitData` (`+0x50` `objectPointer`, `+0x58` `eventCallback`) and waits in `0x1674840` for `AVPLAYER_STATE_READY (2) → PLAY (3) → STOP (1)`. Emitting those three events on `sceAvPlayerAddSource` lets DS2 cleanly close `/app0/movie/prologue.mp4` and proceed straight to Things Betwixt without stalling.
+3. **`DrawPipeline` / `ThreadedRecording` stall on map load (`src/loader.c`):** With `DrawPipeline` (bit 37) enabled, `GpuCommandProcessor` spun in `WaitRegMem`/`FlushLabels` while `main` waited in `sceKernelWaitEqueue` during `m10_02_00_00` load. Defaulting `runtime_disabled_optimizations` to `0x2000000010` (`DrawPipeline | ThreadedRecording`, overridable via `DCP_DISABLE_OPTIMIZATIONS`) eliminated the stall.
+4. **Black 3D scene behind HUD — tiled 64×64 color-grading LUT readback (`gpu/shadps4/video_core/texture_cache/texture_cache.cpp`):** DS2's HDR scene (`1920x1080 R16G16B16A16Sfloat`) rendered cleanly, but Pass `#68` (`ToneMap_TabledToneMap`, `fs_0x000000005fc51ec7`) maps every pixel through a `16×16×16` 3D color-grading LUT (`ToneMap+0x498`). On map load, `0x9a8c68 → 0xddbeb8` dispatches compute shader `cs_0x00000000a040875f` to copy the zone's 64×64 `R8G8B8A8Unorm` LUT into a `Thin1DThin` (tile mode `13`) staging image, waits for `EventWriteEop`, and runs `sce::GpuAddress::detileSurface` (`0x11ccd88`) on the CPU. Because `TextureCache::FindTexture` only queued linear (or `width <= 8`) storage images for readback, the CPU detiled zeros and cross-faded the 3D LUT from `255 → 0`. Queueing small single-mip 32-bpp tiled storage images (`width > 8 && width <= 128 && height <= 128 && guest_size <= 65536`) and re-tiling them on download via `TileManager::TileImage` fixed 3D rendering completely.
+5. **FaceGen black/purple face, missing hair, empty Character Creator, and face vertex explosions (`gpu/shim/core/emulator_settings.h`, `src/loader.c`, `src/loader_aot.c`, `gpu/shadps4/video_core/texture_cache/texture_cache.cpp`):** DS2's FaceGen middleware writes morphed head/face/hair vertex buffers and face textures (`256×256 R8G8B8A8Unorm` + `64×64`/`128×128` multi-mip `R16G16B16A16Uint`/`R32G32B32A32Uint` BC bakes) via GPU compute and reads them back on `FaceGenManager::Thread`. With `GetReadbacksMode()` hardcoded to `GpuReadbacksMode::Relaxed`, `RegionManager::Mark` skipped arming read-protection on GPU-modified buffers, so CPU reads returned stale/zeroed data on both the Windows x64 oracle and Android ARM64. Switching the default to `GpuReadbacksMode::Precise` (override: `DCP_READBACKS_RELAXED=1`), disabling `DcpToggle::ParallelCopies` (`0x20000` -> default mask `0x2000020010ULL`) to prevent `dcp:Copy` worker threads from deadlocking on GPU-protected readback pages while `BufferCache` holds its mutex, and extending `RecordImageDownload`/`small_tiled_readback` to multi-mip tiled FaceGen storage images restored full player face skin, hair, and clean geometry with zero vertex explosions.

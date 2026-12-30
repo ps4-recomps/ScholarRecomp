@@ -1,0 +1,35 @@
+#include <winuser.h>
+#include <winver.h>
+#include "dcp_version.h"
+
+1 ICON "../packaging/icons/app-icon.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "ds2-loader.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION DCP_VERSION_NUMBERS
+PRODUCTVERSION DCP_VERSION_NUMBERS
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ds2-sotfs-recomp"
+            VALUE "FileDescription", "Dark Souls II: Scholar of the First Sin Recomp"
+            VALUE "FileVersion", DCP_FILE_VERSION_STRING
+            VALUE "InternalName", "ds2-loader"
+            VALUE "OriginalFilename", "ds2-loader.exe"
+            VALUE "ProductName", "Dark Souls II: Scholar of the First Sin Recomp"
+            VALUE "ProductVersion", DCP_VERSION_STRING
+            VALUE "Comments", "Dark Souls II: SotFS port (PS4 base); forked from d3 / Dragon's Crown Pro PC (GPL-2.0-or-later)"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

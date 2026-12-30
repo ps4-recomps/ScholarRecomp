@@ -3284,9 +3284,23 @@ void Rasterizer::UpdateViewportScissorState() const {
         }
 
         if (!instance.IsDepthRangeUnrestrictedSupported()) {
-            // Unrestricted depth range not supported by device. Restrict to valid range.
-            viewport.minDepth = std::max(viewport.minDepth, 0.f);
-            viewport.maxDepth = std::min(viewport.maxDepth, 1.f);
+            // Unrestricted depth range not supported by device (e.g. Adreno/Turnip, MoltenVK).
+            // Fullscreen depth clears under MinusWToW commonly output z_ndc = 0 with zscale = 1
+            // and zoffset = clear_value (e.g. 1.0 -> [0, 2] or 0.0 -> [-1, 1]). Clamping to [0, 1]
+            // shifts z_ndc = 0 to 0.5, rejecting forward-Z geometry (such as DS2's 256x148 save-list
+            // character portraits). Collapsing the range to [zoffset, zoffset] preserves the exact
+            // clear value for depth-overwrite draws.
+            if (regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW &&
+                (viewport.minDepth < 0.f || viewport.maxDepth > 1.f) &&
+                regs.depth_control.depth_enable && regs.depth_control.depth_write_enable &&
+                regs.depth_control.depth_func == AmdGpu::CompareFunc::Always &&
+                zoffset >= 0.f && zoffset <= 1.f) {
+                viewport.minDepth = zoffset;
+                viewport.maxDepth = zoffset;
+            } else {
+                viewport.minDepth = std::max(viewport.minDepth, 0.f);
+                viewport.maxDepth = std::min(viewport.maxDepth, 1.f);
+            }
         }
 
         if (regs.IsClipDisabled()) {

@@ -2989,7 +2989,8 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             const bool cleared =
                 (!depth_aspect || (attachment.has_depth && attachment.depth_clear)) &&
                 (!stencil_aspect || (attachment.has_stencil && attachment.stencil_clear));
-            const auto target = scene_targets->Attachment(image_id, desc.view_info, cleared);
+            const auto target =
+                scene_targets->Attachment(image_id, desc.view_info, cleared, new_layout, ro_pure_depth);
             attachment.image_view = target.view;
             attachment.image_layout = target.layout;
         }

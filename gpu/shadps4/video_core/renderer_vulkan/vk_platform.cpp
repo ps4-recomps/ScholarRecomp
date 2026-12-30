@@ -293,6 +293,13 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
     PFN_vkGetInstanceProcAddr vk_get_instance_proc_addr = nullptr;
 #if defined(__ANDROID__) || defined(ANDROID)
     if (const char* custom_driver = std::getenv("DCP_VULKAN_DRIVER"); custom_driver && *custom_driver) {
+        // Turnip's visibility-stream binning pass can falsely cull sparse 16x16 GMEM tiles in DS2's
+        // reduced-resolution deferred passes (e.g. Heide's Tower floor). Defaulting TU_DEBUG=nobin
+        // keeps full GMEM tiled rendering, UBWC, and LRZ while eliminating the culled tiles; any
+        // explicit user TU_DEBUG value is preserved.
+        if (!std::getenv("TU_DEBUG")) {
+            setenv("TU_DEBUG", "nobin", 0);
+        }
         void* custom_lib = nullptr;
 #ifdef DCP_HAS_ADRENOTOOLS
         const char* driver_dir = std::getenv("DCP_VULKAN_DRIVER_DIR");

@@ -446,21 +446,37 @@ vk::ImageView SceneTargets::View(Entry& e, const VideoCore::Image& original,
 }
 SceneTargets::Target SceneTargets::Attachment(VideoCore::ImageId id,
                                                const VideoCore::ImageViewInfo& info,
-                                               bool cleared) {
+                                               bool cleared, vk::ImageLayout depth_layout,
+                                               bool read_only) {
     auto& original = *lookup(id, 0);
     auto& e = Get(id, info.range.base.level, cleared);
     const bool depth = original.info.props.is_depth;
-    const auto layout = depth ? vk::ImageLayout::eDepthStencilAttachmentOptimal
-                              : vk::ImageLayout::eColorAttachmentOptimal;
+    const auto layout = depth ? depth_layout : vk::ImageLayout::eColorAttachmentOptimal;
     // Consecutive draws can stay in the same render pass.
     if (e.layout != layout) {
-        Transition(e, original.aspect_mask, layout,
-            depth ? vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests
-                  : vk::PipelineStageFlags2(vk::PipelineStageFlagBits2::eColorAttachmentOutput),
-            depth ? vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite
-                  : vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite);
+        const bool depth_ro_sample = depth &&
+            (layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+             layout == vk::ImageLayout::eDepthReadOnlyOptimal ||
+             layout == vk::ImageLayout::eDepthReadOnlyStencilAttachmentOptimal);
+        const auto stages = depth
+            ? (vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+               vk::PipelineStageFlagBits2::eLateFragmentTests |
+               (depth_ro_sample ? vk::PipelineStageFlagBits2::eFragmentShader : vk::PipelineStageFlags2{}))
+            : vk::PipelineStageFlags2(vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+        const auto access = depth
+            ? (read_only
+                   ? (vk::AccessFlagBits2::eDepthStencilAttachmentRead |
+                      vk::AccessFlagBits2::eShaderSampledRead)
+                   : (vk::AccessFlagBits2::eDepthStencilAttachmentRead |
+                      vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                      (depth_ro_sample ? vk::AccessFlagBits2::eShaderSampledRead : vk::AccessFlagBits2{})))
+            : (vk::AccessFlagBits2::eColorAttachmentRead |
+               vk::AccessFlagBits2::eColorAttachmentWrite);
+        Transition(e, original.aspect_mask, layout, stages, access);
     }
-    e.state.ProxyWrite();
+    if (!read_only) {
+        e.state.ProxyWrite();
+    }
     auto attachment_info = info;
     attachment_info.is_storage = true; // include stencil in attachment views
     const auto& ext = e.image.image_ci.extent;
@@ -476,6 +492,12 @@ bool SceneTargets::ProxyCurrent(const VideoCore::Image& image, u32 level, u32 le
 }
 vk::ImageLayout SceneTargets::PrepareSample(const VideoCore::Image& image, u32 level) {
     auto& e = *entries.find(Key(image.image_uid, level))->second;
+    if (image.info.props.is_depth &&
+        (e.layout == vk::ImageLayout::eDepthStencilReadOnlyOptimal ||
+         e.layout == vk::ImageLayout::eDepthReadOnlyOptimal ||
+         e.layout == vk::ImageLayout::eDepthReadOnlyStencilAttachmentOptimal)) {
+        return e.layout;
+    }
     constexpr auto layout = vk::ImageLayout::eShaderReadOnlyOptimal;
     if (e.layout != layout) {
         Transition(e, image.aspect_mask, layout,

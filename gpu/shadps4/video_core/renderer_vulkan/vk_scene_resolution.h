@@ -42,7 +42,9 @@ public:
     };
     /// `cleared`: the pass clears the whole attachment (every aspect) as it begins, so a proxy
     /// that is not current skips filling from the native image first.
-    Target Attachment(VideoCore::ImageId, const VideoCore::ImageViewInfo&, bool cleared = false);
+    Target Attachment(VideoCore::ImageId, const VideoCore::ImageViewInfo&, bool cleared = false,
+                      vk::ImageLayout depth_layout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
+                      bool read_only = false);
     Target Read(VideoCore::ImageId, const VideoCore::ImageViewInfo&,
                 vk::PipelineStageFlags2 = vk::PipelineStageFlagBits2::eComputeShader,
                 vk::AccessFlags2 = vk::AccessFlagBits2::eShaderRead);

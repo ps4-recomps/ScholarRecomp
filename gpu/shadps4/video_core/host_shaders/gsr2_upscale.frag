@@ -72,13 +72,20 @@ vec3 SampleHistoryCatmullRom(vec2 uv)
     vec2 tc12 = (center + w2 / w12) / size;
     vec2 tc0 = (center - 1.0) / size;
     vec2 tc3 = (center + 2.0) / size;
-    vec3 c = textureLod(PrevHistoryOutput, vec2(tc12.x, tc0.y), 0.0).xyz * (w12.x * w0.y)
-           + textureLod(PrevHistoryOutput, vec2(tc0.x, tc12.y), 0.0).xyz * (w0.x * w12.y)
-           + textureLod(PrevHistoryOutput, vec2(tc12.x, tc12.y), 0.0).xyz * (w12.x * w12.y)
-           + textureLod(PrevHistoryOutput, vec2(tc3.x, tc12.y), 0.0).xyz * (w3.x * w12.y)
-           + textureLod(PrevHistoryOutput, vec2(tc12.x, tc3.y), 0.0).xyz * (w12.x * w3.y);
+    vec3 s0 = textureLod(PrevHistoryOutput, vec2(tc12.x, tc0.y), 0.0).xyz;
+    vec3 s1 = textureLod(PrevHistoryOutput, vec2(tc0.x, tc12.y), 0.0).xyz;
+    vec3 s2 = textureLod(PrevHistoryOutput, vec2(tc12.x, tc12.y), 0.0).xyz;
+    vec3 s3 = textureLod(PrevHistoryOutput, vec2(tc3.x, tc12.y), 0.0).xyz;
+    vec3 s4 = textureLod(PrevHistoryOutput, vec2(tc12.x, tc3.y), 0.0).xyz;
+    vec3 c = s0 * (w12.x * w0.y)
+           + s1 * (w0.x * w12.y)
+           + s2 * (w12.x * w12.y)
+           + s3 * (w3.x * w12.y)
+           + s4 * (w12.x * w3.y);
     float wsum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return c / wsum;
+    vec3 cmin = min(min(min(s0, s1), min(s2, s3)), s4);
+    vec3 cmax = max(max(max(s0, s1), max(s2, s3)), s4);
+    return clamp(c / wsum, cmin, cmax);
 }
 
 void main()
@@ -327,7 +334,10 @@ void main()
     float alpha = clamp(Upsampledcw.w / alphasum + float(params.reset), 0.0, 1.0);
     Upsampledcw.xyz = mix(HistoryColor, Upsampledcw.xyz, alpha);
 
-    HistoryOutput = vec4(Upsampledcw.xyz, Wfactor);
+    float newW = params.reset != 0u
+        ? 0.0
+        : clamp(mix(Wfactor, 1.0, 0.125) * (1.0 - depthfactor * 0.5), 0.0, 1.0);
+    HistoryOutput = vec4(Upsampledcw.xyz, newW);
 
     // YCoCg -> RGB
     float x_z = Upsampledcw.x - Upsampledcw.z;

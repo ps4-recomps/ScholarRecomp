@@ -45,13 +45,14 @@ enum Upscaler : int {
     UpscalerOff = 0,
     UpscalerFsr1 = 1,
     UpscalerGsr2 = 2,
+    UpscalerFsr3 = 3,
     UpscalerCount,
 };
 inline constexpr std::array<std::string_view, UpscalerCount> UpscalerKeys = {
-    "off", "fsr1", "gsr2",
+    "off", "fsr1", "gsr2", "fsr3",
 };
 inline constexpr std::array<const char*, UpscalerCount> UpscalerNames = {
-    "Bilinear", "AMD FSR 1.0 (Spatial)", "Snapdragon GSR 2 (Temporal)",
+    "Bilinear", "AMD FSR 1.0 (Spatial)", "Snapdragon GSR 2 (Temporal)", "AMD FSR 3.1 (Temporal)",
 };
 
 template <typename T, std::size_t N>
@@ -80,7 +81,7 @@ inline int ParseButtonPrompts(std::string_view text) {
 inline int ParseUpscaler(std::string_view text) {
     const int by_name = IndexOf(UpscalerKeys, text, -1);
     if (by_name >= 0) return by_name;
-    if (text.size() == 1 && text[0] >= '0' && text[0] <= '2') return text[0] - '0';
+    if (text.size() == 1 && text[0] >= '0' && text[0] <= '3') return text[0] - '0';
     return UpscalerOff;
 }
 /// RCAS strength in percent; invalid values fall back to 75.

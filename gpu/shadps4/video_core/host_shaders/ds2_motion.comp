@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Dark Souls II: SotFS camera motion vectors + moving-object depth-reprojection history rejection
-// for Snapdragon GSR 2 (vk_ds2_gsr2.cpp).
-// Motion is in render pixels, previous - current, both unjittered (matching gsr2_convert.comp).
+// + neighborhood-clamped color-reprojection reactive mask for Snapdragon GSR 2 and AMD FSR 3.1.
+// Motion is in render pixels, previous - current, both unjittered (matching gsr2_convert.comp & FSR 3.1).
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(binding = 0) uniform texture2D depth_tex;      // current scene depth (D32, Forward-Z 0..1)
-layout(binding = 1, rgba16f) uniform writeonly image2D motion_img; // xy: motion, z: rejection
-layout(binding = 2) uniform texture2D prev_depth_tex; // previous frame depth (R32F)
-layout(binding = 3, r32f) uniform writeonly image2D depth_out;     // current depth saved for next frame
+layout(binding = 0) uniform texture2D depth_tex;       // current scene depth (D32, Forward-Z 0..1)
+layout(binding = 1, rgba16f) uniform writeonly image2D motion_img; // xy: motion, z: gsr2 reject, w: reactive
+layout(binding = 2) uniform texture2D prev_depth_tex;  // previous frame depth (R32F)
+layout(binding = 3, r32f) uniform writeonly image2D depth_out;     // current depth saved for next frame & FSR 3.1
+layout(binding = 4) uniform texture2D color_tex;       // current render color (RGBA8)
+layout(binding = 5) uniform texture2D prev_color_tex;  // previous frame render color (RGBA8)
+layout(binding = 6, rgba8) uniform writeonly image2D color_out;    // current color saved for next frame
+layout(binding = 7, r8) uniform writeonly image2D reactive_img;    // [0..1] reactive mask for FSR 3.1
 
 layout(push_constant) uniform Constants {
     vec4 reproject[4];    // rows: current (ndc x, y, z, 1) -> previous clip
@@ -20,7 +24,7 @@ layout(push_constant) uniform Constants {
     vec2 previous_jitter; // previous frame viewport shift
     vec2 prev_linear;     // previous projection (k = P[2][2], b = P[2][3]): w = b / (ndc_z - k)
     uvec2 size;           // render width, height
-    uint flags;           // bit 0: has previous camera; bit 1: has previous depth for rejection
+    uint flags;           // bit 0: prev cam; bit 1: prev depth; bit 2: prev color; bits 8..15: reactive scale (127 = 1.0)
     float tolerance;      // relative depth difference threshold (e.g. 0.04)
 } pc;
 
@@ -40,10 +44,13 @@ void main() {
         return;
     }
     const float depth = texelFetch(depth_tex, pixel, 0).r;
+    const vec3 curr_rgb = texelFetch(color_tex, pixel, 0).rgb;
     imageStore(depth_out, pixel, vec4(depth, 0.0, 0.0, 0.0));
+    imageStore(color_out, pixel, vec4(curr_rgb, 1.0));
 
     vec2 motion = vec2(0.0);
-    float reject = 0.0;
+    float reject_depth = 0.0;
+    float reject_color = 0.0;
     if ((pc.flags & 1u) != 0u) {
         const vec2 window = vec2(pixel) + 0.5 - pc.jitter;
         const vec4 ndc = vec4((window.x - pc.viewport.y) / pc.viewport.x,
@@ -52,7 +59,9 @@ void main() {
         const vec4 clip = vec4(dot(pc.reproject[0], ndc), dot(pc.reproject[1], ndc),
                                dot(pc.reproject[2], ndc), dot(pc.reproject[3], ndc));
         // Forward-Z: sky / far plane is depth >= 1.0 - 1e-6; skip depth rejection on sky.
-        const bool do_reject = (pc.flags & 2u) != 0u && depth < 0.999999;
+        const bool do_depth_reject = (pc.flags & 2u) != 0u && depth < 0.999999;
+        const float reactive_scale = float((pc.flags >> 8u) & 0xFFu) / 127.0;
+        const bool do_color_reactive = (pc.flags & 4u) != 0u && reactive_scale > 0.0;
         if (clip.w > 1e-6) {
             const vec2 prev_ndc = clip.xy / clip.w;
             const vec2 prev_window = vec2(pc.viewport.y + pc.viewport.x * prev_ndc.x,
@@ -62,11 +71,17 @@ void main() {
                 motion = vec2(0.0);
             }
             motion = clamp(motion, vec2(-16384.0), vec2(16384.0));
-            if (do_reject) {
-                const vec2 raster = prev_window + pc.previous_jitter;
-                const ivec2 isize = ivec2(pc.size);
-                if (any(lessThan(raster, vec2(0.0))) || any(greaterThanEqual(raster, vec2(isize)))) {
-                    reject = 1.0;
+            const vec2 raster = prev_window + pc.previous_jitter;
+            const ivec2 isize = ivec2(pc.size);
+            const bool oob = any(lessThan(raster, vec2(0.0))) || any(greaterThanEqual(raster, vec2(isize)));
+            const float expected = LinearW(clip.z / clip.w);
+            // DS2 world units are meters (near ~0.1 m). Fade out history rejection past 18..45 m so
+            // near-field moving characters, capes, fire, and VFX stay ghost-free while mid/distant
+            // scenery, thin branches, and grazing horizon water keep full temporal stability.
+            const float dist_fade = 1.0 - smoothstep(18.0, 45.0, expected);
+            if (do_depth_reject && dist_fade > 0.0) {
+                if (oob) {
+                    reject_depth = 1.0;
                 } else {
                     const ivec2 centre = ivec2(floor(raster));
                     float low = 3.0e38, high = 0.0;
@@ -78,15 +93,49 @@ void main() {
                             high = max(high, w);
                         }
                     }
-                    const float expected = LinearW(clip.z / clip.w);
                     const float miss = max(low - expected, expected - high) / expected;
-                    const float tol = pc.tolerance * max(1.0, expected / 1000.0);
-                    reject = smoothstep(tol, 2.0 * tol, miss);
+                    const float tol = pc.tolerance * max(1.0, expected / 25.0);
+                    reject_depth = smoothstep(tol, 2.0 * tol, miss) * dist_fade;
                 }
             }
-        } else if (do_reject) {
-            reject = 1.0;
+            if (do_color_reactive && dist_fade > 0.0) {
+                if (oob) {
+                    reject_color = 1.0;
+                } else {
+                    // 3x3 local color bounding box absorbs static sub-pixel jitter on sharp edges
+                    // while catching near-field moving characters, capes, fire, and alpha VFX.
+                    vec3 cmin = curr_rgb;
+                    vec3 cmax = curr_rgb;
+                    for (int y = -1; y <= 1; ++y) {
+                        for (int x = -1; x <= 1; ++x) {
+                            if (x == 0 && y == 0) continue;
+                            const ivec2 at = clamp(pixel + ivec2(x, y), ivec2(0), isize - 1);
+                            const vec3 c = texelFetch(color_tex, at, 0).rgb;
+                            cmin = min(cmin, c);
+                            cmax = max(cmax, c);
+                        }
+                    }
+                    const vec2 p = clamp(raster - 0.5, vec2(0.0), vec2(isize - 1));
+                    const ivec2 p0 = ivec2(floor(p));
+                    const ivec2 p1 = min(p0 + ivec2(1), isize - 1);
+                    const vec2 f = fract(p);
+                    const vec3 c00 = texelFetch(prev_color_tex, p0, 0).rgb;
+                    const vec3 c10 = texelFetch(prev_color_tex, ivec2(p1.x, p0.y), 0).rgb;
+                    const vec3 c01 = texelFetch(prev_color_tex, ivec2(p0.x, p1.y), 0).rgb;
+                    const vec3 c11 = texelFetch(prev_color_tex, p1, 0).rgb;
+                    const vec3 prev_rgb = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+                    const vec3 box_diff = max(vec3(0.0), max(cmin - prev_rgb, prev_rgb - cmax));
+                    const float color_miss = max(box_diff.r, max(box_diff.g, box_diff.b));
+                    reject_color = clamp(smoothstep(0.22, 0.48, color_miss) * reactive_scale * dist_fade, 0.0, 1.0);
+                }
+            }
+        } else {
+            if (do_depth_reject) reject_depth = 1.0;
+            if (do_color_reactive) reject_color = 1.0;
         }
     }
-    imageStore(motion_img, pixel, vec4(motion, reject, 0.0));
+    const float gsr_reject = clamp(max(reject_depth, reject_color * 0.65), 0.0, 1.0);
+    const float fsr_reactive = clamp(max(reject_depth * 0.85, reject_color), 0.0, 1.0);
+    imageStore(motion_img, pixel, vec4(motion, gsr_reject, fsr_reactive));
+    imageStore(reactive_img, pixel, vec4(fsr_reactive, 0.0, 0.0, 0.0));
 }

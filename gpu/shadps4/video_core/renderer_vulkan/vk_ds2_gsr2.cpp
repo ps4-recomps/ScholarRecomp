@@ -8,6 +8,8 @@
 #include <cstring>
 #include <span>
 
+#include <ffx_vk_portable.h>
+
 #include "dcp_graphics.h"
 #include "dcp_settings.h"
 #include "video_core/amdgpu/regs_primitive.h"
@@ -141,67 +143,119 @@ vk::UniquePipeline CreateCheckedCompute(vk::Device device, std::span<const u32> 
                                         vk::PipelineLayout layout, const char* name) {
     auto mod = device.createShaderModuleUnique({.codeSize = code.size_bytes(), .pCode = code.data()});
     if (mod.result != vk::Result::eSuccess) {
-        std::printf("DS2 GSR2: shader module %s failed (%s)\n", name, vk::to_string(mod.result).c_str());
+        std::printf("DS2 Temporal: shader module %s failed (%s)\n", name, vk::to_string(mod.result).c_str());
         return {};
     }
     auto pipe = device.createComputePipelineUnique(
         {}, {.stage = {.stage = vk::ShaderStageFlagBits::eCompute, .module = *mod.value, .pName = "main"},
              .layout = layout});
     if (pipe.result != vk::Result::eSuccess) {
-        std::printf("DS2 GSR2: compute pipeline %s failed (%s)\n", name, vk::to_string(pipe.result).c_str());
+        std::printf("DS2 Temporal: compute pipeline %s failed (%s)\n", name, vk::to_string(pipe.result).c_str());
         return {};
     }
     return std::move(pipe.value);
+}
+
+FfxVkPortableImage DescribeFfxImage(vk::Image image, vk::Format format, u32 width, u32 height,
+                                    vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect,
+                                    FfxVkPortableResourceState state) {
+    FfxVkPortableImage out{};
+    out.structSize = sizeof(out);
+    out.image = image;
+    out.format = static_cast<VkFormat>(format);
+    out.extent = {width, height};
+    out.mipCount = 1;
+    out.arrayLayers = 1;
+    out.usage = static_cast<VkImageUsageFlags>(usage);
+    out.aspect = static_cast<VkImageAspectFlags>(aspect);
+    out.state = state;
+    return out;
 }
 
 } // namespace
 
 Ds2Gsr2::Ds2Gsr2(const Instance& instance_, Scheduler& scheduler_)
     : instance{instance_}, scheduler{scheduler_}, device{instance_.GetDevice()} {
-    if (const char* env = std::getenv("DCP_GSR2"); env && env[0]) {
-        env_override = (env[0] == '1') ? 1 : 0;
-    }
-    if (const char* d = std::getenv("DCP_GSR2_DEBUG"); d && d[0] >= '1' && d[0] <= '4') {
+    const char* d = std::getenv("DCP_GSR2_DEBUG");
+    if (!d || !d[0]) d = std::getenv("DCP_FSR3_DEBUG");
+    if (d && d[0] >= '1' && d[0] <= '4') {
         debug_mode = u32(d[0] - '0');
     }
-    if (const char* p = std::getenv("DCP_GSR2_PROFILE"); p && p[0] == '1') {
+    const char* p = std::getenv("DCP_GSR2_PROFILE");
+    if (!p || !p[0]) p = std::getenv("DCP_FSR3_PROFILE");
+    if (p && p[0] == '1') {
         profile = true;
+    }
+    if (const char* dg = std::getenv("DCP_GSR2_DIAG"); dg && dg[0] == '1') {
+        diag = true;
+    }
+    if (const char* sc = std::getenv("DCP_GSR2_SCAN_CB"); sc && sc[0] == '1') {
+        scan_cb = true;
     }
     if (const char* j = std::getenv("DCP_GSR2_JITTER"); j && j[0] == '0') {
         jitter_allowed = false;
     }
-    if (const char* js = std::getenv("DCP_GSR2_JITTER_SIGN"); js && std::strcmp(js, "-1") == 0) {
-        jitter_sign = -1.0f;
+    if (const char* ss = std::getenv("DCP_GSR2_STILL_SETTLE"); ss && ss[0] == '0') {
+        still_settle = false;
+    }
+    if (const char* pd = std::getenv("DCP_GSR2_PATCH_DEFERRED"); pd && pd[0]) {
+        patch_deferred_mode = std::atoi(pd);
+    }
+    if (const char* js = std::getenv("DCP_GSR2_JITTER_SIGN"); js && js[0]) {
+        float sx = 1.0f, sy = 1.0f;
+        const int n = std::sscanf(js, "%f,%f", &sx, &sy);
+        if (n == 1) {
+            jitter_sign_x = sx;
+            jitter_sign_y = sx;
+        } else if (n == 2) {
+            jitter_sign_x = sx;
+            jitter_sign_y = sy;
+        }
     }
     if (const char* r = std::getenv("DCP_GSR2_REJECT"); r && r[0]) {
         reject_tol = std::clamp(float(std::atof(r)), 0.0f, 10.0f);
+    }
+    if (const char* rc = std::getenv("DCP_REACTIVE"); rc && rc[0]) {
+        reactive_scale = std::clamp(float(std::atof(rc)), 0.0f, 2.0f);
     }
     if (const char* h = std::getenv("DCP_GSR2_HISTORY");
         h && (std::strcmp(h, "bilinear") == 0 || std::strcmp(h, "0") == 0)) {
         history_catmull_rom = false;
     }
-    if (Enabled()) {
-        std::printf("DS2 GSR2: active (fragment MRT UBWC path, reject=%.3f, jitter=%s, history=%s%s)\n",
-                    double(reject_tol), jitter_allowed ? "auto" : "off",
-                    history_catmull_rom ? "catmull-rom" : "bilinear",
+    const Mode m = ActiveMode();
+    if (m != Mode::Off) {
+        std::printf("DS2 Temporal: %s active (reject=%.3f, reactive=%.2f, jitter=%s%s)\n",
+                    m == Mode::Fsr3 ? "AMD FSR 3.1" : "Snapdragon GSR 2",
+                    double(reject_tol), double(reactive_scale),
+                    jitter_allowed ? "auto" : "off",
                     debug_mode ? ", DEBUG VIEW" : "");
     }
 }
 
-bool Ds2Gsr2::Enabled() const noexcept {
-    if (failed) return false;
-    if (env_override >= 0) return env_override != 0;
-    return DcpSettings::Get().upscaler.load(std::memory_order_relaxed) == DcpGraphics::UpscalerGsr2;
+Ds2Gsr2::Mode Ds2Gsr2::ActiveMode() const noexcept {
+    if (failed) return Mode::Off;
+    const int u = DcpSettings::Get().upscaler.load(std::memory_order_relaxed);
+    if (u == DcpGraphics::UpscalerGsr2) return Mode::Gsr2;
+    if (u == DcpGraphics::UpscalerFsr3) return fsr3_failed ? Mode::Off : Mode::Fsr3;
+    return Mode::Off;
 }
 
 Ds2Gsr2::~Ds2Gsr2() {
-    if (motion_image || history_image[0]) {
+    if (motion_image || history_image[0] || fsr3_ctx) {
         scheduler.Finish();
+    }
+    if (fsr3_ctx) {
+        ffxVkPortableUpscaleContextDestroy(fsr3_ctx);
+        fsr3_ctx = nullptr;
     }
 }
 
-void Ds2Gsr2::OnVertexConstants(const float* d) {
-    if (curr_cam.valid || !d) {
+void Ds2Gsr2::OnVertexConstants(const float* d, bool from_ring, bool is_scene_depth,
+                                u32 mrt_count, u32 num_indices) {
+    if (!d) {
+        return;
+    }
+    if (curr_cam.valid && (!diag || diag_frames >= 25)) {
         return;
     }
     // DS2 320-byte G-buffer vertex CB:
@@ -218,6 +272,11 @@ void Ds2Gsr2::OnVertexConstants(const float* d) {
     if (d[12] != 0.0f || d[13] != 0.0f || std::fabs(d[14] - 1.0f) > 1e-4f || d[15] != 0.0f) {
         return;
     }
+    // Reject skybox / infinite-Z projections where P[2][3] == 0 (near == 0): rows 2 and 3 of P
+    // are both (0, 0, 1, 0), making P*V singular and triggering a history reset every frame.
+    if (!(d[10] > 0.5f && d[10] < 2.0f && d[11] < -1e-3f)) {
+        return;
+    }
     if (std::fabs(d[31] - 1.0f) > 1e-4f) {
         return;
     }
@@ -229,6 +288,34 @@ void Ds2Gsr2::OnVertexConstants(const float* d) {
         if (!(len2 > 0.95f && len2 < 1.05f)) {
             return;
         }
+    }
+    if (diag && diag_frames < 25) {
+        const bool same_as_curr = curr_cam.valid &&
+            std::fabs(curr_cam.proj[0] - double(d[0])) < 1e-4 &&
+            std::fabs(curr_cam.proj[5] - double(d[5])) < 1e-4 &&
+            std::fabs(curr_cam.proj[10] - double(d[10])) < 1e-4 &&
+            std::fabs(curr_cam.proj[11] - double(d[11])) < 1e-4 &&
+            std::fabs(curr_cam.pos[0] - double(d[28])) < 1e-3 &&
+            std::fabs(curr_cam.pos[1] - double(d[29])) < 1e-3 &&
+            std::fabs(curr_cam.pos[2] - double(d[30])) < 1e-3;
+        if (!same_as_curr && diag_cams_this_frame < 12) {
+            ++diag_cams_this_frame;
+            const double near_p = -double(d[11]) / double(d[10]);
+            const double far_p = (double(d[10]) > 1.00001) ? -double(d[11]) / (double(d[10]) - 1.0) : 99999.0;
+            std::printf("DS2 DIAG f=%llu cam#%u ring=%d sd=%d mrt=%u idx=%u fx=%.3f fy=%.3f near=%.3f far=%.1f pos=(%.2f,%.2f,%.2f)\n",
+                        static_cast<unsigned long long>(frame_seq), diag_cams_this_frame,
+                        int(from_ring), int(is_scene_depth), mrt_count, num_indices,
+                        double(d[0]), double(d[5]), near_p, far_p,
+                        double(d[28]), double(d[29]), double(d[30]));
+        }
+    }
+    if (curr_cam.valid) {
+        return;
+    }
+    // Only lock onto draws targeting the main scene depth buffer (avoiding reflection,
+    // cubemap, shadow, or character-preview cameras that share the 320-byte CB layout).
+    if (!is_scene_depth) {
+        return;
     }
     for (int i = 0; i < 16; ++i) {
         curr_cam.proj[i] = double(d[i]);
@@ -252,6 +339,187 @@ void Ds2Gsr2::OnVertexConstants(const float* d) {
     }
 }
 
+bool Ds2Gsr2::PatchFragmentConstants(float* d, u64 size_bytes, u32 render_w, u32 render_h) {
+    if (patch_deferred_mode == 0 || !JitterOn() || !curr_cam.valid || !d || size_bytes != 1024 ||
+        !render_w || !render_h) {
+        return false;
+    }
+    // Viewport jitter (+jx right, +jy down in render pixels) shifts NDC by:
+    //   dx_ndc = +2 * jx / render_w   (vp.xscale > 0)
+    //   dy_ndc = -2 * jy / render_h   (vp.yscale < 0)
+    // Un-jittering NDC before inv(P) / inv(VP) multiplies on the right by inv(J):
+    //   M' = M * inv(J)  =>  row-major col 3: M[r*4+3] -= dx*M[r*4+0] + dy*M[r*4+1]
+    //                        col-major row 3: M[12+c]  -= dx*M[0+c]   + dy*M[4+c]
+    const float sx = float(render_w) / 1920.0f;
+    const float sy = float(render_h) / 1080.0f;
+    const float xscale = curr_cam.vp[0] * sx;
+    const float yscale = curr_cam.vp[2] * sy;
+    if (std::fabs(xscale) < 1.0f || std::fabs(yscale) < 1.0f) {
+        return false;
+    }
+    float dx = jitter[0] / xscale;
+    float dy = jitter[1] / yscale;
+    if (patch_deferred_mode == -1) {
+        dx = -dx;
+        dy = -dy;
+    } else if (patch_deferred_mode == 2) {
+        dy = -dy;
+    } else if (patch_deferred_mode == -2) {
+        dx = -dx;
+    }
+    if (dx == 0.0f && dy == 0.0f) {
+        return false;
+    }
+
+    const float inv_fx = float(1.0 / curr_cam.proj[0]);
+    const float inv_fy = float(1.0 / curr_cam.proj[5]);
+    const auto near_f = [](float a, float b, float eps = 1e-3f) {
+        return std::fabs(a - b) <= eps * std::max(1.0f, std::fabs(b));
+    };
+    const auto patch_row_major = [&](float* m) {
+        for (int r = 0; r < 4; ++r) {
+            m[r * 4 + 3] -= dx * m[r * 4 + 0] + dy * m[r * 4 + 1];
+        }
+    };
+    const auto patch_col_major = [&](float* m) {
+        for (int c = 0; c < 4; ++c) {
+            m[12 + c] -= dx * m[0 + c] + dy * m[4 + c];
+        }
+    };
+
+    bool patched = false;
+    // 1. Check invProj at byte offset 304 (float index 76) and byte offset 0 (float index 0).
+    for (const u32 base : {76u, 0u}) {
+        float* m = d + base;
+        if (near_f(m[0], inv_fx) && near_f(m[5], inv_fy)) {
+            if (std::fabs(m[11] - 1.0f) < 0.05f) {
+                patch_row_major(m);
+                patched = true;
+            } else if (std::fabs(m[14] - 1.0f) < 0.05f) {
+                patch_col_major(m);
+                patched = true;
+            }
+        }
+    }
+    // 2. Check invVP at byte offset 0 (float index 0) if offset 0 was not invProj.
+    if (!patched || !(near_f(d[0], inv_fx) && near_f(d[5], inv_fy))) {
+        Mat4 v_rot{};
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                v_rot[r * 4 + c] = curr_cam.vrot[r * 3 + c];
+            }
+        }
+        v_rot[15] = 1.0;
+        Mat4 inv_vp{};
+        if (Invert(Multiply(curr_cam.proj, v_rot), inv_vp)) {
+            if (near_f(d[0], float(inv_vp[0]), 2e-3f) && near_f(d[1], float(inv_vp[1]), 2e-3f) &&
+                near_f(d[4], float(inv_vp[4]), 2e-3f) && near_f(d[5], float(inv_vp[5]), 2e-3f)) {
+                patch_row_major(d);
+                patched = true;
+            } else if (near_f(d[0], float(inv_vp[0]), 2e-3f) && near_f(d[1], float(inv_vp[4]), 2e-3f) &&
+                       near_f(d[4], float(inv_vp[1]), 2e-3f) && near_f(d[5], float(inv_vp[5]), 2e-3f)) {
+                patch_col_major(d);
+                patched = true;
+            }
+        }
+    }
+
+    if (patched) {
+        static bool logged_patch = false;
+        if (!logged_patch) {
+            logged_patch = true;
+            std::printf("DS2 Temporal: deferred invProj/invVP jitter patch active (dx=%.5f dy=%.5f)\n",
+                        double(dx), double(dy));
+        }
+    }
+    return patched;
+}
+
+void Ds2Gsr2::ScanFragmentConstants(u64 ps_hash, u32 buf_idx, const float* d, u64 size_bytes) {
+    if (!scan_cb || scan_cb_done || !curr_cam.valid || !d || size_bytes < 16 || size_bytes > 4096) {
+        return;
+    }
+    const u32 n = u32(size_bytes / 4);
+    const float fx = float(curr_cam.proj[0]);
+    const float fy = float(curr_cam.proj[5]);
+    const float inv_fx = 1.0f / fx;
+    const float inv_fy = 1.0f / fy;
+    const float px = float(curr_cam.pos[0]);
+    const float py = float(curr_cam.pos[1]);
+    const float pz = float(curr_cam.pos[2]);
+
+    // Compute world-space View (with translation -R*pos) and inv(Proj * View)
+    Mat4 v_world{};
+    for (int r = 0; r < 3; ++r) {
+        double t = 0.0;
+        for (int c = 0; c < 3; ++c) {
+            v_world[r * 4 + c] = curr_cam.vrot[r * 3 + c];
+            t -= curr_cam.vrot[r * 3 + c] * curr_cam.pos[c];
+        }
+        v_world[r * 4 + 3] = t;
+    }
+    v_world[15] = 1.0;
+    const Mat4 vp = Multiply(curr_cam.proj, v_world);
+    Mat4 inv_vp{};
+    const bool has_inv_vp = Invert(vp, inv_vp);
+
+    static u32 logged_hits = 0;
+    if (logged_hits >= 120) return;
+
+    const auto near_f = [](float a, float b, float eps = 1e-3f) {
+        return std::fabs(a - b) <= eps * std::max(1.0f, std::fabs(b));
+    };
+
+    for (u32 i = 0; i + 3 < n; ++i) {
+        // 1. Check invProj diagonal (1/fx at i, 1/fy at i+5) or compact (1/fx, 1/fy)
+        if (i + 5 < n && near_f(d[i], inv_fx) && near_f(d[i + 5], inv_fy)) {
+            ++logged_hits;
+            std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u INV_PROJ (%.4f, %.4f)\n",
+                        static_cast<unsigned long long>(ps_hash), buf_idx,
+                        static_cast<unsigned long long>(size_bytes), i * 4, double(d[i]), double(d[i + 5]));
+        } else if (near_f(std::fabs(d[i]), inv_fx) && near_f(std::fabs(d[i + 1]), inv_fy)) {
+            ++logged_hits;
+            std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u INV_FXY_VEC (%.4f, %.4f, %.4f, %.4f)\n",
+                        static_cast<unsigned long long>(ps_hash), buf_idx,
+                        static_cast<unsigned long long>(size_bytes), i * 4,
+                        double(d[i]), double(d[i + 1]), double(d[i + 2]), double(d[i + 3]));
+        }
+        // 2. Check Proj diagonal (fx at i, fy at i+5)
+        if (i + 5 < n && near_f(d[i], fx) && near_f(d[i + 5], fy)) {
+            ++logged_hits;
+            std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u PROJ (%.4f, %.4f)\n",
+                        static_cast<unsigned long long>(ps_hash), buf_idx,
+                        static_cast<unsigned long long>(size_bytes), i * 4, double(d[i]), double(d[i + 5]));
+        }
+        // 3. Check invVP (row-major or col-major)
+        if (has_inv_vp && i + 15 < n) {
+            if (near_f(d[i + 0], float(inv_vp[0]), 2e-3f) && near_f(d[i + 1], float(inv_vp[1]), 2e-3f) &&
+                near_f(d[i + 4], float(inv_vp[4]), 2e-3f) && near_f(d[i + 5], float(inv_vp[5]), 2e-3f)) {
+                ++logged_hits;
+                std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u INV_VP_ROW (t=%.2f,%.2f,%.2f)\n",
+                            static_cast<unsigned long long>(ps_hash), buf_idx,
+                            static_cast<unsigned long long>(size_bytes), i * 4,
+                            double(d[i + 3]), double(d[i + 7]), double(d[i + 11]));
+            } else if (near_f(d[i + 0], float(inv_vp[0]), 2e-3f) && near_f(d[i + 1], float(inv_vp[4]), 2e-3f) &&
+                       near_f(d[i + 4], float(inv_vp[1]), 2e-3f) && near_f(d[i + 5], float(inv_vp[5]), 2e-3f)) {
+                ++logged_hits;
+                std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u INV_VP_COL (t=%.2f,%.2f,%.2f)\n",
+                            static_cast<unsigned long long>(ps_hash), buf_idx,
+                            static_cast<unsigned long long>(size_bytes), i * 4,
+                            double(d[i + 12]), double(d[i + 13]), double(d[i + 14]));
+            }
+        }
+        // 4. Check camera position
+        if (near_f(d[i], px, 1e-2f) && near_f(d[i + 1], py, 1e-2f) && near_f(d[i + 2], pz, 1e-2f)) {
+            ++logged_hits;
+            std::printf("DS2 SCAN ps=%#llx cb=%u sz=%llu off=%u CAM_POS (%.2f,%.2f,%.2f)\n",
+                        static_cast<unsigned long long>(ps_hash), buf_idx,
+                        static_cast<unsigned long long>(size_bytes), i * 4,
+                        double(d[i]), double(d[i + 1]), double(d[i + 2]));
+        }
+    }
+}
+
 void Ds2Gsr2::NoteSceneDepth(VideoCore::ImageId depth_id, u64 depth_uid,
                              const AmdGpu::ViewportBounds& vp, const AmdGpu::ViewportControl& ctrl) {
     scene_depth = {depth_id, depth_uid};
@@ -267,10 +535,11 @@ bool Ds2Gsr2::EnsurePipelines() {
     if (pipelines_ok) return true;
     if (failed) return false;
 
-    for (const vk::Format fmt : {vk::Format::eR16G16B16A16Sfloat, vk::Format::eR32Sfloat, vk::Format::eR32Uint}) {
+    for (const vk::Format fmt : {vk::Format::eR16G16B16A16Sfloat, vk::Format::eR32Sfloat,
+                                 vk::Format::eR32Uint, vk::Format::eR8G8B8A8Unorm, vk::Format::eR8Unorm}) {
         if (!instance.IsFormatSupported(fmt, vk::FormatFeatureFlagBits2::eStorageImage |
                                                  vk::FormatFeatureFlagBits2::eSampledImage)) {
-            std::printf("DS2 GSR2: unsupported storage format %s, disabling\n", vk::to_string(fmt).c_str());
+            std::printf("DS2 Temporal: unsupported storage format %s, disabling\n", vk::to_string(fmt).c_str());
             failed = true;
             return false;
         }
@@ -288,13 +557,17 @@ bool Ds2Gsr2::EnsurePipelines() {
     nearest = make_sampler(vk::Filter::eNearest);
     linear = make_sampler(vk::Filter::eLinear);
 
-    // 1. ds2_motion.comp (bindings 0..3: texture2D, image2D, texture2D, image2D)
+    // 1. ds2_motion.comp (bindings 0..7: depth, motion, prev_depth, depth_out, color, prev_color, color_out, reactive)
     {
         const std::array bindings{
             vk::DescriptorSetLayoutBinding{0, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute},
             vk::DescriptorSetLayoutBinding{1, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute},
             vk::DescriptorSetLayoutBinding{2, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute},
             vk::DescriptorSetLayoutBinding{3, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute},
+            vk::DescriptorSetLayoutBinding{4, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute},
+            vk::DescriptorSetLayoutBinding{5, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute},
+            vk::DescriptorSetLayoutBinding{6, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute},
+            vk::DescriptorSetLayoutBinding{7, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute},
         };
         motion_set_layout = Check(device.createDescriptorSetLayoutUnique({
             .flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR,
@@ -459,20 +732,79 @@ bool Ds2Gsr2::EnsurePipelines() {
     return true;
 }
 
-void Ds2Gsr2::EnsureImages(u32 rw, u32 rh, u32 ow, u32 oh) {
-    if (motion_image && rw == rw_alloc && rh == rh_alloc && ow == ow_alloc && oh == oh_alloc) {
-        return;
+bool Ds2Gsr2::EnsureFsr3(u32 ow, u32 oh) {
+    if (fsr3_ctx && ow <= fsr3_max_w && oh <= fsr3_max_h) {
+        return true;
     }
-    if (motion_image) {
+    if (fsr3_failed) {
+        return false;
+    }
+    if (!instance.GetPhysicalDevice().getFeatures().shaderStorageImageWriteWithoutFormat) {
+        std::printf("DS2 FSR3: device lacks shaderStorageImageWriteWithoutFormat, disabling FSR 3.1\n");
+        fsr3_failed = true;
+        return false;
+    }
+    if (fsr3_ctx) {
         scheduler.Finish();
-        motion_view.reset(); motion_image.Destroy();
-        for (int i = 0; i < 2; ++i) {
-            depth_hist_view[i].reset(); depth_hist[i].Destroy();
-            history_view[i].reset(); history_image[i].Destroy();
-        }
-        mdc_view.reset(); mdc_image.Destroy();
-        ycocg_view.reset(); ycocg_image.Destroy();
-        debug_prev_view.reset(); debug_prev_image.Destroy();
+        ffxVkPortableUpscaleContextDestroy(fsr3_ctx);
+        fsr3_ctx = nullptr;
+    }
+    FfxVkPortableDeviceInfo device_info{};
+    device_info.structSize = sizeof(device_info);
+    device_info.instance = instance.GetInstance();
+    device_info.physicalDevice = instance.GetPhysicalDevice();
+    device_info.device = device;
+    device_info.getDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr;
+    device_info.queue = instance.GetGraphicsQueue();
+    device_info.queueFamilyIndex = instance.GetGraphicsQueueFamilyIndex();
+    device_info.shaderFloat16Enabled = instance.IsShaderFloat16Supported() ? VK_TRUE : VK_FALSE;
+    device_info.subgroupSizeControlEnabled = instance.IsSubgroupSize64Supported() ? VK_TRUE : VK_FALSE;
+    device_info.synchronization2Enabled = VK_TRUE;
+    device_info.shaderStorageImageWriteWithoutFormatEnabled = VK_TRUE;
+
+    FfxVkPortableUpscaleCreateInfo create_info{};
+    create_info.structSize = sizeof(create_info);
+    // DS2 LDR tonemapped color, Forward-Z finite depth (0 near, 1 far), live dynamic resolution.
+    create_info.flags = FFX_VK_PORTABLE_CONTEXT_DYNAMIC_RESOLUTION;
+    create_info.maxRenderSize = {ow, oh};
+    create_info.maxOutputSize = {ow, oh};
+    if (const u64 issues = ffxVkPortableValidateUpscaleCreateInfo(&create_info)) {
+        std::printf("DS2 FSR3: create info rejected (%#llx), disabling FSR 3.1\n",
+                    static_cast<unsigned long long>(issues));
+        fsr3_failed = true;
+        return false;
+    }
+    auto res = ffxVkPortableUpscaleContextCreate(&device_info, &create_info, &fsr3_ctx);
+    if (res != FFX_VK_PORTABLE_OK || !fsr3_ctx) {
+        std::printf("DS2 FSR3: context creation failed (%d) with fp16=%d wave64=%d, retrying safe fallback...\n",
+                    int(res), int(device_info.shaderFloat16Enabled), int(device_info.subgroupSizeControlEnabled));
+        device_info.shaderFloat16Enabled = VK_FALSE;
+        device_info.subgroupSizeControlEnabled = VK_FALSE;
+        create_info.flags |= FFX_VK_PORTABLE_CONTEXT_DEBUG_CHECKING;
+        res = ffxVkPortableUpscaleContextCreate(&device_info, &create_info, &fsr3_ctx);
+    }
+    if (res != FFX_VK_PORTABLE_OK || !fsr3_ctx) {
+        std::printf("DS2 FSR3: context creation failed (%d), disabling FSR 3.1\n", int(res));
+        fsr3_ctx = nullptr;
+        fsr3_failed = true;
+        return false;
+    }
+    fsr3_max_w = ow;
+    fsr3_max_h = oh;
+    FfxVkPortableMemoryUsage usage{};
+    usage.structSize = sizeof(usage);
+    ffxVkPortableUpscaleContextGetMemoryUsage(fsr3_ctx, &usage);
+    std::printf("DS2 FSR3: context ready %ux%u (%.1f MB, fp16=%d, wave64=%d, reactive=%.2f)\n",
+                ow, oh, double(usage.totalUsageInBytes) / 1e6,
+                int(device_info.shaderFloat16Enabled), int(device_info.subgroupSizeControlEnabled),
+                double(reactive_scale));
+    return true;
+}
+
+void Ds2Gsr2::EnsureImages(u32 rw, u32 rh, u32 ow, u32 oh, bool need_fsr3) {
+    const bool size_match = motion_image && rw == rw_alloc && rh == rh_alloc && ow == ow_alloc && oh == oh_alloc;
+    if (size_match && (!need_fsr3 || fsr3_output_image)) {
+        return;
     }
     const auto make_img = [&](VideoCore::UniqueImage& img, vk::UniqueImageView& view,
                               vk::Format fmt, u32 w, u32 h, vk::ImageUsageFlags usage) {
@@ -488,25 +820,48 @@ void Ds2Gsr2::EnsureImages(u32 rw, u32 rh, u32 ow, u32 oh) {
             .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
         }));
     };
+    if (size_match && need_fsr3 && !fsr3_output_image) {
+        make_img(fsr3_output_image, fsr3_output_view, vk::Format::eR8G8B8A8Unorm, ow, oh,
+                 vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
+                     vk::ImageUsageFlagBits::eTransferSrc);
+        return;
+    }
+    if (motion_image) {
+        scheduler.Finish();
+        motion_view.reset(); motion_image.Destroy();
+        reactive_view.reset(); reactive_image.Destroy();
+        for (int i = 0; i < 2; ++i) {
+            depth_hist_view[i].reset(); depth_hist[i].Destroy();
+            color_hist_view[i].reset(); color_hist[i].Destroy();
+            history_view[i].reset(); history_image[i].Destroy();
+        }
+        mdc_view.reset(); mdc_image.Destroy();
+        ycocg_view.reset(); ycocg_image.Destroy();
+        fsr3_output_view.reset(); fsr3_output_image.Destroy();
+    }
     const auto ss = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
     make_img(motion_image, motion_view, vk::Format::eR16G16B16A16Sfloat, rw, rh, ss);
+    make_img(reactive_image, reactive_view, vk::Format::eR8Unorm, rw, rh, ss);
     make_img(mdc_image, mdc_view, vk::Format::eR16G16B16A16Sfloat, rw, rh, ss);
     make_img(ycocg_image, ycocg_view, vk::Format::eR32Uint, rw, rh, ss);
     for (int i = 0; i < 2; ++i) {
         make_img(depth_hist[i], depth_hist_view[i], vk::Format::eR32Sfloat, rw, rh, ss);
+        make_img(color_hist[i], color_hist_view[i], vk::Format::eR8G8B8A8Unorm, rw, rh, ss);
         make_img(history_image[i], history_view[i], vk::Format::eR16G16B16A16Sfloat, ow, oh,
                  vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled |
                      vk::ImageUsageFlagBits::eTransferDst);
         history_layout[i] = vk::ImageLayout::eUndefined;
     }
-    if (debug_mode) {
-        make_img(debug_prev_image, debug_prev_view, vk::Format::eR8G8B8A8Unorm, rw, rh,
-                 vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst);
+    if (need_fsr3) {
+        make_img(fsr3_output_image, fsr3_output_view, vk::Format::eR8G8B8A8Unorm, ow, oh,
+                 vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
+                     vk::ImageUsageFlagBits::eTransferSrc);
     }
     rw_alloc = rw; rh_alloc = rh; ow_alloc = ow; oh_alloc = oh;
     hist_idx = 0; depth_idx = 0;
-    fresh = true; prev_depth_valid = false; prev_debug_valid = false;
-    std::printf("DS2 GSR2: allocated %ux%u -> %ux%u (fragment MRT UBWC)\n", rw, rh, ow, oh);
+    fresh = true; prev_depth_valid = false; prev_color_valid = false;
+    std::printf("DS2 Temporal: allocated %ux%u -> %ux%u (%s)\n", rw, rh, ow, oh,
+                need_fsr3 ? "FSR 3.1 + reactive" : "GSR 2 MRT UBWC + reactive");
 }
 
 vk::ImageView Ds2Gsr2::AttachmentViewFor(vk::Image image, vk::Format format) {
@@ -547,25 +902,34 @@ void Ds2Gsr2::CollectProfile(u32 slice) {
         const double m = sum_motion / prof_samples;
         const double c = sum_convert / prof_samples;
         const double u = sum_upscale / prof_samples;
-        std::printf("DS2 GSR2 GPU: motion %.3f ms, convert %.3f ms, upscale %.3f ms, total %.3f ms "
+        const bool is_fsr3 = (last_mode == Mode::Fsr3);
+        std::printf("DS2 %s GPU: motion %.3f ms, %s %.3f ms, %s %.3f ms, total %.3f ms "
                     "(%u frames, %ux%u -> %ux%u)\n",
-                    m, c, u, m + c + u, prof_samples, rw_alloc, rh_alloc, ow_alloc, oh_alloc);
+                    is_fsr3 ? "FSR3" : "GSR2", m,
+                    is_fsr3 ? "fsr3" : "convert", c,
+                    is_fsr3 ? "copy" : "upscale", u, m + c + u,
+                    prof_samples, rw_alloc, rh_alloc, ow_alloc, oh_alloc);
         sum_motion = sum_convert = sum_upscale = 0.0;
         prof_samples = 0;
         prof_window = now;
     }
 }
 
-bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk::ImageView depth_view,
-                            vk::Image native_ldr_image, vk::Format native_ldr_format,
+bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk::ImageUsageFlags color_usage,
+                            vk::ImageView depth_view, vk::Image native_ldr_image, vk::Format native_ldr_format,
                             u32 rw, u32 rh, u32 ow, u32 oh) {
-    if (!Enabled() || !curr_cam.valid || !color_view || !depth_view || !native_ldr_image) {
+    const Mode mode = ActiveMode();
+    if (mode == Mode::Off || !curr_cam.valid || !color_view || !depth_view || !native_ldr_image) {
         return false;
     }
     if (!EnsurePipelines()) {
         return false;
     }
-    EnsureImages(rw, rh, ow, oh);
+    const bool use_fsr3 = (mode == Mode::Fsr3);
+    if (use_fsr3 && !EnsureFsr3(ow, oh)) {
+        return false;
+    }
+    EnsureImages(rw, rh, ow, oh, use_fsr3);
     const vk::ImageView out_view = AttachmentViewFor(native_ldr_image, native_ldr_format);
 
     // Build relative-position double-precision reprojection matrix:
@@ -580,18 +944,25 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
     mpush.previous_jitter = prev_jitter;
     mpush.size = {rw, rh};
     mpush.tolerance = reject_tol;
+    const u32 reactive_q = u32(std::lround(std::clamp(reactive_scale, 0.0f, 2.0f) * 127.0f)) & 0xFFu;
 
-    bool reset = fresh || !prev_cam.valid || (last_upscaled_seq + 1 != frame_seq);
+    const bool seq_gap = (last_upscaled_seq + 1 != frame_seq);
+    const bool mode_chg = (last_mode != mode);
+    bool reset = fresh || !prev_cam.valid || seq_gap || mode_chg;
+    const char* reset_why = fresh ? "fresh" : !prev_cam.valid ? "no_prev" : seq_gap ? "seq_gap" : mode_chg ? "mode" : "";
     bool camera_still = false;
+    double dbg_jump = 0.0;
     if (!reset) {
         const double dx = curr_cam.pos[0] - prev_cam.pos[0];
         const double dy = curr_cam.pos[1] - prev_cam.pos[1];
         const double dz = curr_cam.pos[2] - prev_cam.pos[2];
         const double jump = std::sqrt(dx * dx + dy * dy + dz * dz);
+        dbg_jump = jump;
         const bool fov_changed = std::fabs(curr_cam.vfov - prev_cam.vfov) > 0.01f;
         const bool vp_changed = curr_cam.vp != prev_cam.vp || curr_cam.zmap != prev_cam.zmap;
         if (jump > double(reset_dist) || fov_changed || vp_changed) {
             reset = true;
+            reset_why = (jump > double(reset_dist)) ? "jump" : fov_changed ? "fov" : "vp";
         } else {
             Mat4 v_curr{}, v_prev{};
             for (int r = 0; r < 3; ++r) {
@@ -615,10 +986,36 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                     mpush.reproject[i] = float(reproj[i]);
                 }
                 mpush.prev_linear = prev_cam.proj_z;
-                mpush.flags = 1u | (prev_depth_valid && reject_tol > 0.0f ? 2u : 0u);
-                camera_still = (jump < 1e-4) && (curr_cam.vrot == prev_cam.vrot);
+                mpush.flags = 1u |
+                              (prev_depth_valid && reject_tol > 0.0f ? 2u : 0u) |
+                              (prev_color_valid && reactive_q > 0u ? 4u : 0u) |
+                              (reactive_q << 8u);
+                double max_rot_diff = 0.0;
+                for (int i = 0; i < 9; ++i) {
+                    max_rot_diff = std::max(max_rot_diff, std::fabs(curr_cam.vrot[i] - prev_cam.vrot[i]));
+                }
+                camera_still = (jump < 1e-3) && (max_rot_diff < 1e-4);
             } else {
                 reset = true;
+                reset_why = "invert";
+            }
+        }
+    }
+    if (reset) {
+        ++diag_resets;
+        diag_last_reset_why = reset_why;
+        if (diag) {
+            static u64 reset_count = 0;
+            ++reset_count;
+            if (reset_count <= 10 || (reset_count % 30) == 0) {
+                std::printf("DS2 Temporal RESET #%llu (%s): f=%llu last=%llu jump=%.3f vfov=%.2f/%.2f vp=(%.1f,%.1f,%.1f,%.1f) z=(%.2f,%.2f)\n",
+                            static_cast<unsigned long long>(reset_count), reset_why,
+                            static_cast<unsigned long long>(frame_seq),
+                            static_cast<unsigned long long>(last_upscaled_seq),
+                            dbg_jump, double(curr_cam.vfov), double(prev_cam.vfov),
+                            double(curr_cam.vp[0]), double(curr_cam.vp[1]),
+                            double(curr_cam.vp[2]), double(curr_cam.vp[3]),
+                            double(curr_cam.zmap[0]), double(curr_cam.zmap[1]));
             }
         }
     }
@@ -640,15 +1037,91 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
     gparams.render_size_rcp[1] = 1.0f / float(rh);
     gparams.display_size_rcp[0] = 1.0f / float(ow);
     gparams.display_size_rcp[1] = 1.0f / float(oh);
-    gparams.jitter[0] = jitter_sign * jitter[0];
-    gparams.jitter[1] = jitter_sign * jitter[1];
+    gparams.jitter[0] = jitter_sign_x * jitter[0];
+    gparams.jitter[1] = jitter_sign_y * jitter[1];
     gparams.pre_exposure = 1.0f;
     gparams.camera_fov_horizontal = std::tan(curr_cam.vfov * 0.5f) * float(rw) / float(rh);
     gparams.min_lerp_contribution = 0.25f;
     gparams.same_camera = 1u; // always 9-tap kernel (sharper during camera pan)
     gparams.reset = clear_hist ? 1u : 0u;
     gparams.history_filter = history_catmull_rom ? 1u : 0u;
-    (void)camera_still;
+    last_camera_still = camera_still && !reset;
+
+    // Prepare AMD FSR 3.1 dispatch description when Mode::Fsr3 is active.
+    FfxVkPortableUpscaleDispatchInfo fsr_info{};
+    if (use_fsr3 && !debug_mode) {
+        const auto now = std::chrono::steady_clock::now();
+        float frame_ms = std::chrono::duration<float, std::milli>(now - last_fsr3_time).count();
+        if (frame_ms <= 0.0f || frame_ms > 200.0f) frame_ms = 16.67f;
+        last_fsr3_time = now;
+
+        const double p22 = curr_cam.proj[10];
+        const double p23 = curr_cam.proj[11];
+        float near_plane = (p22 > 1e-6 && p23 < 0.0) ? float(-p23 / p22) : 0.1f;
+        float far_plane = (p22 > 1.00001 && p23 < 0.0) ? float(-p23 / (p22 - 1.0)) : 10000.0f;
+        near_plane = std::max(near_plane, 0.01f);
+        far_plane = std::max(far_plane, near_plane + 1.0f);
+        const float vfov = std::clamp(curr_cam.vfov, 0.05f, 3.0f);
+
+        const auto ss = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
+        fsr_info.structSize = sizeof(fsr_info);
+        fsr_info.color = DescribeFfxImage(color_image, native_ldr_format, rw, rh,
+                                          color_usage | vk::ImageUsageFlagBits::eSampled,
+                                          vk::ImageAspectFlagBits::eColor,
+                                          FFX_VK_PORTABLE_RESOURCE_STATE_COMPUTE_READ);
+        fsr_info.depth = DescribeFfxImage(vk::Image(depth_hist[curr_d]), vk::Format::eR32Sfloat, rw, rh, ss,
+                                          vk::ImageAspectFlagBits::eColor,
+                                          FFX_VK_PORTABLE_RESOURCE_STATE_COMPUTE_READ);
+        fsr_info.motionVectors = DescribeFfxImage(vk::Image(motion_image), vk::Format::eR16G16B16A16Sfloat,
+                                                  rw, rh, ss, vk::ImageAspectFlagBits::eColor,
+                                                  FFX_VK_PORTABLE_RESOURCE_STATE_COMPUTE_READ);
+        fsr_info.exposure.structSize = sizeof(fsr_info.exposure);
+        fsr_info.reactiveMask.structSize = sizeof(fsr_info.reactiveMask);
+        if (reactive_q > 0u || reject_tol > 0.0f) {
+            fsr_info.reactiveMask = DescribeFfxImage(vk::Image(reactive_image), vk::Format::eR8Unorm,
+                                                     rw, rh, ss, vk::ImageAspectFlagBits::eColor,
+                                                     FFX_VK_PORTABLE_RESOURCE_STATE_COMPUTE_READ);
+        }
+        fsr_info.transparencyAndCompositionMask.structSize = sizeof(fsr_info.transparencyAndCompositionMask);
+        fsr_info.output = DescribeFfxImage(vk::Image(fsr3_output_image), vk::Format::eR8G8B8A8Unorm, ow, oh,
+                                           ss | vk::ImageUsageFlagBits::eTransferSrc,
+                                           vk::ImageAspectFlagBits::eColor,
+                                           FFX_VK_PORTABLE_RESOURCE_STATE_UNORDERED_ACCESS);
+        fsr_info.jitterOffset = {jitter_sign_x * jitter[0], jitter_sign_y * jitter[1]};
+        fsr_info.motionVectorScale = {1.0f, 1.0f};
+        fsr_info.renderSize = {rw, rh};
+        fsr_info.outputSize = {ow, oh};
+        fsr_info.frameTimeMilliseconds = frame_ms;
+        fsr_info.preExposure = 1.0f;
+        fsr_info.cameraNear = near_plane;
+        fsr_info.cameraFar = far_plane;
+        fsr_info.cameraVerticalFovRadians = vfov;
+        fsr_info.viewSpaceToMeters = 1.0f;
+        fsr_info.sharpness = 0.0f;
+        fsr_info.enableSharpening = VK_FALSE; // Presenter RCAS handles sharpening
+        fsr_info.reset = clear_hist ? VK_TRUE : VK_FALSE;
+        fsr_info.frameId = fsr3_frame_id++;
+
+        FfxVkPortableUpscaleCreateInfo vci{};
+        vci.structSize = sizeof(vci);
+        vci.flags = FFX_VK_PORTABLE_CONTEXT_DYNAMIC_RESOLUTION;
+        vci.maxRenderSize = {fsr3_max_w, fsr3_max_h};
+        vci.maxOutputSize = {fsr3_max_w, fsr3_max_h};
+        fsr_info.commandBuffer = reinterpret_cast<VkCommandBuffer>(uintptr_t(1));
+        const u64 issues = ffxVkPortableValidateUpscaleDispatchInfo(&vci, &fsr_info);
+        fsr_info.commandBuffer = VK_NULL_HANDLE;
+        if (issues) {
+            std::printf("DS2 FSR3: dispatch rejected (%#llx), disabling FSR 3.1\n",
+                        static_cast<unsigned long long>(issues));
+            for (u32 bit = 0; bit < 64; ++bit) {
+                if (issues & (1ull << bit)) {
+                    std::printf("  %s\n", ffxVkPortableValidationIssueName(1ull << bit));
+                }
+            }
+            fsr3_failed = true;
+            return false;
+        }
+    }
 
     const u32 slice = u32(prof_frames % kSlices);
     if (profile) {
@@ -660,23 +1133,25 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
     const u32 gx = (rw + 7) / 8;
     const u32 gy = (rh + 7) / 8;
 
-    scheduler.Record([this, color_image, color_view, depth_view, out_view, rw, rh, ow, oh, gx, gy,
-                      mpush, gparams, curr_d, prev_d, curr_h, prev_h, clear_hist,
-                      curr_h_old, prev_h_old, slice,
-                      had_prev_depth = prev_depth_valid, had_prev_dbg = prev_debug_valid](vk::CommandBuffer cmd) {
+    scheduler.Record([this, color_image, color_view, depth_view, native_ldr_image, out_view,
+                      rw, rh, ow, oh, gx, gy, mpush, gparams, fsr_info, use_fsr3,
+                      curr_d, prev_d, curr_h, prev_h, clear_hist, curr_h_old, prev_h_old, slice,
+                      had_prev_depth = prev_depth_valid,
+                      had_prev_color = prev_color_valid](vk::CommandBuffer cmd) mutable {
         const auto range = vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
         const auto compute = vk::PipelineStageFlagBits2::eComputeShader;
         const auto frag = vk::PipelineStageFlagBits2::eFragmentShader;
         const auto color_out = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+        const auto transfer = vk::PipelineStageFlagBits2::eTransfer;
 
         if (profile) {
             cmd.resetQueryPool(*query_pool, slice * kQueries, kQueries);
             cmd.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *query_pool, slice * kQueries + 0);
         }
 
-        // --- Pass 1: ds2_motion.comp ---
+        // --- Pass 1: ds2_motion.comp (camera motion + depth rejection + color-box reactive mask) ---
         {
-            std::array<vk::ImageMemoryBarrier2, 3> b{};
+            std::array<vk::ImageMemoryBarrier2, 6> b{};
             u32 nb = 0;
             b[nb++] = {.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
                        .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
@@ -687,18 +1162,29 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                        .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
                        .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
                        .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eGeneral,
+                       .image = vk::Image(reactive_image), .subresourceRange = range};
+            b[nb++] = {.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                       .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+                       .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                       .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eGeneral,
                        .image = vk::Image(depth_hist[curr_d]), .subresourceRange = range};
-            if (!had_prev_depth) {
-                b[nb++] = {.srcStageMask = vk::PipelineStageFlagBits2::eTopOfPipe,
-                           .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-                           .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eGeneral,
-                           .image = vk::Image(depth_hist[prev_d]), .subresourceRange = range};
-            } else {
-                b[nb++] = {.srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
-                           .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-                           .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eGeneral,
-                           .image = vk::Image(depth_hist[prev_d]), .subresourceRange = range};
-            }
+            b[nb++] = {.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                       .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+                       .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                       .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eGeneral,
+                       .image = vk::Image(color_hist[curr_d]), .subresourceRange = range};
+            b[nb++] = {.srcStageMask = had_prev_depth ? compute : vk::PipelineStageFlagBits2::eTopOfPipe,
+                       .srcAccessMask = had_prev_depth ? vk::AccessFlagBits2::eShaderStorageWrite : vk::AccessFlagBits2{},
+                       .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                       .oldLayout = had_prev_depth ? vk::ImageLayout::eGeneral : vk::ImageLayout::eUndefined,
+                       .newLayout = vk::ImageLayout::eGeneral,
+                       .image = vk::Image(depth_hist[prev_d]), .subresourceRange = range};
+            b[nb++] = {.srcStageMask = had_prev_color ? compute : vk::PipelineStageFlagBits2::eTopOfPipe,
+                       .srcAccessMask = had_prev_color ? vk::AccessFlagBits2::eShaderStorageWrite : vk::AccessFlagBits2{},
+                       .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                       .oldLayout = had_prev_color ? vk::ImageLayout::eGeneral : vk::ImageLayout::eUndefined,
+                       .newLayout = vk::ImageLayout::eGeneral,
+                       .image = vk::Image(color_hist[prev_d]), .subresourceRange = range};
             cmd.pipelineBarrier2({.imageMemoryBarrierCount = nb, .pImageMemoryBarriers = b.data()});
 
             const std::array infos{
@@ -706,6 +1192,10 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                 vk::DescriptorImageInfo{{}, *motion_view, vk::ImageLayout::eGeneral},
                 vk::DescriptorImageInfo{{}, *depth_hist_view[prev_d], vk::ImageLayout::eGeneral},
                 vk::DescriptorImageInfo{{}, *depth_hist_view[curr_d], vk::ImageLayout::eGeneral},
+                vk::DescriptorImageInfo{{}, color_view, vk::ImageLayout::eGeneral},
+                vk::DescriptorImageInfo{{}, *color_hist_view[prev_d], vk::ImageLayout::eGeneral},
+                vk::DescriptorImageInfo{{}, *color_hist_view[curr_d], vk::ImageLayout::eGeneral},
+                vk::DescriptorImageInfo{{}, *reactive_view, vk::ImageLayout::eGeneral},
             };
             const std::array writes{
                 vk::WriteDescriptorSet{.dstBinding = 0, .descriptorCount = 1,
@@ -716,6 +1206,14 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                                        .descriptorType = vk::DescriptorType::eSampledImage, .pImageInfo = &infos[2]},
                 vk::WriteDescriptorSet{.dstBinding = 3, .descriptorCount = 1,
                                        .descriptorType = vk::DescriptorType::eStorageImage, .pImageInfo = &infos[3]},
+                vk::WriteDescriptorSet{.dstBinding = 4, .descriptorCount = 1,
+                                       .descriptorType = vk::DescriptorType::eSampledImage, .pImageInfo = &infos[4]},
+                vk::WriteDescriptorSet{.dstBinding = 5, .descriptorCount = 1,
+                                       .descriptorType = vk::DescriptorType::eSampledImage, .pImageInfo = &infos[5]},
+                vk::WriteDescriptorSet{.dstBinding = 6, .descriptorCount = 1,
+                                       .descriptorType = vk::DescriptorType::eStorageImage, .pImageInfo = &infos[6]},
+                vk::WriteDescriptorSet{.dstBinding = 7, .descriptorCount = 1,
+                                       .descriptorType = vk::DescriptorType::eStorageImage, .pImageInfo = &infos[7]},
             };
             cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *motion_pipeline);
             cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *motion_layout, 0, writes);
@@ -727,7 +1225,7 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
             cmd.writeTimestamp2(compute, *query_pool, slice * kQueries + 1);
         }
 
-        // Optional Debug View bypass (DCP_GSR2_DEBUG=1..4)
+        // Optional Debug View bypass (DCP_GSR2_DEBUG=1..4 / DCP_FSR3_DEBUG=1..4)
         if (debug_mode && debug_pipeline) {
             const vk::ImageMemoryBarrier2 mb{
                 .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
@@ -736,15 +1234,6 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                 .image = vk::Image(motion_image), .subresourceRange = range,
             };
             cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &mb});
-            if (!had_prev_dbg) {
-                const vk::ImageMemoryBarrier2 pb{
-                    .srcStageMask = vk::PipelineStageFlagBits2::eTopOfPipe,
-                    .dstStageMask = frag, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-                    .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-                    .image = vk::Image(debug_prev_image), .subresourceRange = range,
-                };
-                cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &pb});
-            }
             const vk::RenderingAttachmentInfo att{
                 .imageView = out_view, .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
                 .loadOp = vk::AttachmentLoadOp::eDontCare, .storeOp = vk::AttachmentStoreOp::eStore,
@@ -754,7 +1243,7 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
             const std::array dinfos{
                 vk::DescriptorImageInfo{*nearest, color_view, vk::ImageLayout::eGeneral},
                 vk::DescriptorImageInfo{*nearest, *motion_view, vk::ImageLayout::eGeneral},
-                vk::DescriptorImageInfo{*linear, *debug_prev_view, vk::ImageLayout::eShaderReadOnlyOptimal},
+                vk::DescriptorImageInfo{*linear, *color_hist_view[prev_d], vk::ImageLayout::eGeneral},
             };
             const std::array dwrites{
                 vk::WriteDescriptorSet{.dstBinding = 0, .descriptorCount = 1,
@@ -765,7 +1254,7 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
                                        .descriptorType = vk::DescriptorType::eCombinedImageSampler, .pImageInfo = &dinfos[2]},
             };
             DebugPush dpush{{float(rw), float(rh)}, {1.0f / float(ow), 1.0f / float(oh)},
-                            mpush.jitter, mpush.previous_jitter, debug_mode, had_prev_dbg ? 1u : 0u};
+                            mpush.jitter, mpush.previous_jitter, debug_mode, had_prev_color ? 1u : 0u};
             cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, *debug_pipeline);
             cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, *debug_layout, 0, dwrites);
             cmd.pushConstants(*debug_layout, vk::ShaderStageFlagBits::eFragment, 0, sizeof(DebugPush), &dpush);
@@ -773,37 +1262,106 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
             cmd.setScissorWithCount(vk::Rect2D{{0, 0}, {ow, oh}});
             cmd.draw(3, 1, 0, 0);
             cmd.endRendering();
-
-            // Copy current color_image into debug_prev_image for next frame's reprojection error view.
-            const std::array cb_pre{
-                vk::ImageMemoryBarrier2{
-                    .srcStageMask = frag, .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-                    .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
-                    .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
-                    .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-                    .newLayout = vk::ImageLayout::eTransferDstOptimal,
-                    .image = vk::Image(debug_prev_image), .subresourceRange = range},
-            };
-            cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = cb_pre.data()});
-            const vk::ImageCopy region{
-                .srcSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
-                .dstSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
-                .extent = {rw, rh, 1},
-            };
-            cmd.copyImage(color_image, vk::ImageLayout::eGeneral, vk::Image(debug_prev_image),
-                          vk::ImageLayout::eTransferDstOptimal, region);
-            const vk::ImageMemoryBarrier2 cb_post{
-                .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
-                .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-                .dstStageMask = frag, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-                .oldLayout = vk::ImageLayout::eTransferDstOptimal,
-                .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-                .image = vk::Image(debug_prev_image), .subresourceRange = range,
-            };
-            cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &cb_post});
             return;
         }
 
+        // --- Branch A: AMD FSR 3.1 (Temporal) ---
+        if (use_fsr3) {
+            const std::array pre_b{
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                    .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+                    .image = color_image, .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+                    .image = vk::Image(depth_hist[curr_d]), .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+                    .image = vk::Image(motion_image), .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+                    .image = vk::Image(reactive_image), .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                    .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+                    .oldLayout = vk::ImageLayout::eUndefined, .newLayout = vk::ImageLayout::eGeneral,
+                    .image = vk::Image(fsr3_output_image), .subresourceRange = range},
+            };
+            cmd.pipelineBarrier2({.imageMemoryBarrierCount = u32(pre_b.size()), .pImageMemoryBarriers = pre_b.data()});
+
+            fsr_info.commandBuffer = cmd;
+            if (const auto res = ffxVkPortableUpscaleContextRecordDispatch(fsr3_ctx, &fsr_info);
+                res != FFX_VK_PORTABLE_OK) {
+                std::printf("DS2 FSR3: dispatch failed (%d)\n", int(res));
+            }
+
+            if (profile) {
+                cmd.writeTimestamp2(compute, *query_pool, slice * kQueries + 2);
+            }
+
+            // Restore color_image & depth_hist[curr_d] back to eGeneral, and copy fsr3_output -> native_ldr_image.
+            const std::array copy_pre{
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                    .dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
+                    .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal, .newLayout = vk::ImageLayout::eGeneral,
+                    .image = color_image, .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = compute, .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .dstStageMask = compute, .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+                    .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal, .newLayout = vk::ImageLayout::eGeneral,
+                    .image = vk::Image(depth_hist[curr_d]), .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                    .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+                    .dstStageMask = transfer, .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+                    .oldLayout = vk::ImageLayout::eGeneral, .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+                    .image = vk::Image(fsr3_output_image), .subresourceRange = range},
+                vk::ImageMemoryBarrier2{
+                    .srcStageMask = color_out, .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+                    .dstStageMask = transfer, .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                    .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+                    .newLayout = vk::ImageLayout::eTransferDstOptimal,
+                    .image = native_ldr_image, .subresourceRange = range},
+            };
+            cmd.pipelineBarrier2({.imageMemoryBarrierCount = u32(copy_pre.size()), .pImageMemoryBarriers = copy_pre.data()});
+
+            const vk::ImageCopy region{
+                .srcSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+                .dstSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+                .extent = {ow, oh, 1},
+            };
+            cmd.copyImage(vk::Image(fsr3_output_image), vk::ImageLayout::eTransferSrcOptimal,
+                          native_ldr_image, vk::ImageLayout::eTransferDstOptimal, region);
+
+            const vk::ImageMemoryBarrier2 copy_post{
+                .srcStageMask = transfer, .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                .dstStageMask = color_out,
+                .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentRead |
+                                 vk::AccessFlagBits2::eColorAttachmentWrite,
+                .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+                .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+                .image = native_ldr_image, .subresourceRange = range,
+            };
+            cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &copy_post});
+
+            if (profile) {
+                cmd.writeTimestamp2(transfer, *query_pool, slice * kQueries + 3);
+            }
+            return;
+        }
+
+        // --- Branch B: Snapdragon GSR 2 (Temporal) ---
         // --- Pass 2: gsr2_convert.comp ---
         {
             const std::array b{
@@ -960,15 +1518,16 @@ bool Ds2Gsr2::RecordUpscale(vk::Image color_image, vk::ImageView color_view, vk:
     });
     scheduler.GetDynamicState().Invalidate();
 
-    history_layout[curr_h] = vk::ImageLayout::eColorAttachmentOptimal;
-    history_layout[prev_h] = vk::ImageLayout::eShaderReadOnlyOptimal;
-    hist_idx = prev_h;
+    if (!use_fsr3 && !debug_mode) {
+        history_layout[curr_h] = vk::ImageLayout::eColorAttachmentOptimal;
+        history_layout[prev_h] = vk::ImageLayout::eShaderReadOnlyOptimal;
+        hist_idx = prev_h;
+    }
     depth_idx = prev_d;
     prev_depth_valid = true;
-    if (debug_mode) {
-        prev_debug_valid = true;
-    }
+    prev_color_valid = true;
     fresh = false;
+    last_mode = mode;
     last_upscaled_seq = frame_seq;
     return true;
 }
@@ -980,10 +1539,36 @@ void Ds2Gsr2::EndFrame(bool upscaled, u32 render_width) {
     } else {
         prev_cam.valid = false;
         prev_depth_valid = false;
+        prev_color_valid = false;
     }
+    if (diag && upscaled) {
+        ++diag_frames;
+        if (diag_frames <= 5 || (diag_frames % 30) == 0) {
+            std::printf("DS2 DIAG f=%llu up=%d resets=%u(%s) jit_draws=%u unjit_sd=%u cams=%u pos=(%.2f,%.2f,%.2f) vfov=%.1f jit=(%.3f,%.3f)\n",
+                        static_cast<unsigned long long>(frame_seq), int(upscaled),
+                        diag_resets, diag_last_reset_why, diag_jit_draws, diag_unjit_sd_draws,
+                        diag_cams_this_frame, prev_cam.pos[0], prev_cam.pos[1], prev_cam.pos[2],
+                        double(prev_cam.vfov) * 180.0 / 3.14159265,
+                        double(jitter[0]), double(jitter[1]));
+            diag_resets = 0;
+        }
+    }
+    if (scan_cb && upscaled && !scan_cb_done) {
+        scan_cb_done = true;
+        std::printf("DS2 SCAN: completed 1-frame fragment CB scan\n");
+    }
+    diag_cams_this_frame = 0;
+    diag_jit_draws = 0;
+    diag_unjit_sd_draws = 0;
     curr_cam = {};
 
     prev_jitter = jitter;
+    if (upscaled && last_camera_still) {
+        if (still_frames < 1000u) ++still_frames;
+    } else {
+        still_frames = 0;
+    }
+    last_camera_still = false;
     const bool want_jitter = Enabled() && jitter_allowed && upscaled && !debug_mode;
     const u32 phases = JitterPhasesFor(render_width, 1920);
     if (want_jitter) {
@@ -991,7 +1576,15 @@ void Ds2Gsr2::EndFrame(bool upscaled, u32 render_width) {
             jitter_index = 0;
         }
         jitter_index = (jitter_index % phases) + 1;
-        jitter = {Halton(jitter_index, 2) - 0.5f, Halton(jitter_index, 3) - 0.5f};
+        // After the camera has been completely still long enough to converge all Halton phases
+        // (24 frames), smoothly ramp jitter down to 0 over 16 frames so animated grazing specular
+        // surfaces (e.g. Majula ocean water) stop shimmering while standing still.
+        float scale = 1.0f;
+        if (still_settle && still_frames > 24u) {
+            scale = std::max(0.0f, 1.0f - float(still_frames - 24u) / 16.0f);
+        }
+        jitter = {(Halton(jitter_index, 2) - 0.5f) * scale,
+                  (Halton(jitter_index, 3) - 0.5f) * scale};
     } else {
         jitter = {};
     }

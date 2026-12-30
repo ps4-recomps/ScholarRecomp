@@ -957,23 +957,31 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     bind_prepared = used_prepared;
 
     PrepareRenderState(pipeline);
-    // dcp: DS2 Snapdragon GSR 2 spike: intercept pre-UI FXAA pass 1 (0xa3de0b68) to temporally
-    // upscale the reduced LDR 3D scene directly into native 1920x1080, skip FXAA pass 1 & 2,
-    // and drop scene_started so all subsequent HUD/UI draws render at crisp native 1080p.
+    // dcp: DS2 temporal upscaling (GSR 2 / AMD FSR 3.1): skip FXAA pass 1 (0xa3de0b68), then
+    // intercept FXAA pass 2 (0xdd66c6ad) whose color target cb_descs[0] IS the final LDR scene
+    // buffer (still holding the reduced 720p tone-mapped scene proxy). Upscale that proxy directly
+    // into cb_descs[0]'s native 1920x1080 image, skip FXAA pass 2, and drop scene_started so all
+    // subsequent HUD/UI draws render at crisp native 1080p on top of the upscaled scene.
     if (ds2_gsr2->Enabled() && draw_ps) {
         if (draw_ps->pgm_hash == Ds2Gsr2::FxaaPass1PsHash && scene_started &&
-            scene_targets->Reduced() && ds2_last_ldr.id && ds2_gsr2->SceneDepthId()) {
-            auto* ldr = texture_cache.TryGetImage(ds2_last_ldr.id, ds2_last_ldr.uid);
+            scene_targets->Reduced() && ds2_gsr2->SceneDepthId()) {
+            bind_prepared = nullptr;
+            ResetBindings(false);
+            return;
+        } else if (draw_ps->pgm_hash == Ds2Gsr2::FxaaPass2PsHash && scene_started &&
+                   scene_targets->Reduced() && cb_descs[0].first && ds2_gsr2->SceneDepthId()) {
+            const auto dst_id = cb_descs[0].first;
+            auto* dst = &texture_cache.GetImage(dst_id);
             auto* depth =
                 texture_cache.TryGetImage(ds2_gsr2->SceneDepthId(), ds2_gsr2->SceneDepthUid());
-            if (ldr && depth && ldr->info.size.width == 1920 && ldr->info.size.height == 1080 &&
-                ldr->backing && ldr->backing->image.image_ci.format == vk::Format::eR8G8B8A8Unorm &&
-                scene_targets->ProxyCurrent(*ldr, 0)) {
+            if (dst && depth && dst->info.size.width == 1920 && dst->info.size.height == 1080 &&
+                dst->backing && dst->backing->image.image_ci.format == vk::Format::eR8G8B8A8Unorm &&
+                scene_targets->ProxyCurrent(*dst, 0)) {
                 scheduler.EndRendering();
                 VideoCore::ImageViewInfo cvi{};
-                cvi.format = ldr->backing->image.image_ci.format;
+                cvi.format = dst->backing->image.image_ci.format;
                 const auto cproxy = scene_targets->Read(
-                    ds2_last_ldr.id, cvi,
+                    dst_id, cvi,
                     vk::PipelineStageFlagBits2::eComputeShader |
                         vk::PipelineStageFlagBits2::eFragmentShader,
                     vk::AccessFlagBits2::eShaderSampledRead);
@@ -983,13 +991,13 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                 const auto dproxy = scene_targets->Read(
                     ds2_gsr2->SceneDepthId(), dvi, vk::PipelineStageFlagBits2::eComputeShader,
                     vk::AccessFlagBits2::eShaderSampledRead);
-                scene_targets->NativeOverwrite(*ldr, 0);
-                runtime.Transit(ldr, vk::ImageLayout::eColorAttachmentOptimal,
+                scene_targets->NativeOverwrite(*dst, 0);
+                runtime.Transit(dst, vk::ImageLayout::eColorAttachmentOptimal,
                                 vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                                 vk::AccessFlagBits2::eColorAttachmentWrite);
                 runtime.FlushBarriers();
-                if (ds2_gsr2->RecordUpscale(cproxy.image, cproxy.view, dproxy.view,
-                                            ldr->GetImage(), ldr->backing->image.image_ci.format,
+                if (ds2_gsr2->RecordUpscale(cproxy.image, cproxy.view, cproxy.usage, dproxy.view,
+                                            dst->GetImage(), dst->backing->image.image_ci.format,
                                             cproxy.extent.width, cproxy.extent.height, 1920, 1080)) {
                     ds2_gsr2_ran = true;
                     scene_started = false;
@@ -999,10 +1007,6 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                     return;
                 }
             }
-        } else if (draw_ps->pgm_hash == Ds2Gsr2::FxaaPass2PsHash && ds2_gsr2_ran) {
-            bind_prepared = nullptr;
-            ResetBindings(false);
-            return;
         }
     }
     if (display_draw && temporal->Enabled() && regs.color_buffers[0]) {
@@ -1087,11 +1091,14 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                 }
             }
         }
-        if (ds2_gsr2->JitterOn() && db_desc.first &&
-            (regs.num_indices > 6 || regs.num_instances.NumInstances() > 1)) {
+        if (ds2_gsr2->JitterOn() && db_desc.first) {
             const auto& d = texture_cache.GetImage(db_desc.first);
             if (ds2_gsr2->IsSceneDepth(db_desc.first, d.image_uid)) {
-                draw_jitter = ds2_gsr2->Jitter();
+                const bool apply = (regs.num_indices > 6 || regs.num_instances.NumInstances() > 1);
+                if (apply) {
+                    draw_jitter = ds2_gsr2->Jitter();
+                }
+                ds2_gsr2->NoteJitteredDraw(apply);
             }
         }
     }
@@ -2017,9 +2024,26 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 temporal->OnConstants(reinterpret_cast<const float*>(constant_ring->Data(ring->offset)));
             }
             if (ring->size == Ds2Gsr2::CameraCbSize && stage.sw_stage == Shader::SwStage::Vertex &&
-                ds2_gsr2->Enabled()) {
+                ds2_gsr2->Enabled() && scene_started) {
+                const bool is_sd = db_desc.first &&
+                    ds2_gsr2->IsSceneDepth(db_desc.first, texture_cache.GetImage(db_desc.first).image_uid);
                 ds2_gsr2->OnVertexConstants(
-                    reinterpret_cast<const float*>(constant_ring->Data(ring->offset)));
+                    reinterpret_cast<const float*>(constant_ring->Data(ring->offset)),
+                    true, is_sd, u32(std::popcount(Regs().color_control.mode != AmdGpu::ColorControl::OperationMode::Disable ? 1u : 0u)),
+                    Regs().num_indices);
+            }
+            if (stage.sw_stage == Shader::SwStage::Fragment && ds2_gsr2->Enabled() && scene_started) {
+                ds2_gsr2->ScanFragmentConstants(
+                    stage.pgm_hash, buffer_index,
+                    reinterpret_cast<const float*>(constant_ring->Data(ring->offset)), ring->size);
+                if (ring->size == 1024 && ds2_gsr2->JitterOn() && scene_targets->Reduced()) {
+                    const auto sz = scene_targets->Size();
+                    if (ds2_gsr2->PatchFragmentConstants(
+                            reinterpret_cast<float*>(constant_ring->Data(ring->offset)), ring->size,
+                            sz.width, sz.height)) {
+                        constant_ring->Flush(ring->offset, ring->size);
+                    }
+                }
             }
             if (FrameCapture::Active() && memory->IsValidGpuMapping(ring->address, 0)) {
                 FrameCapture::Buffer(stage.pgm_hash, buffer_index, ring->address,
@@ -2089,9 +2113,29 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 temporal->OnConstants(reinterpret_cast<const float*>(vsharp.base_address));
             }
             if (vsharp.GetSize() == Ds2Gsr2::CameraCbSize && vsharp.base_address != 0 &&
-                stage.sw_stage == Shader::SwStage::Vertex && ds2_gsr2->Enabled() &&
+                stage.sw_stage == Shader::SwStage::Vertex && ds2_gsr2->Enabled() && scene_started &&
                 memory->IsValidGpuMapping(vsharp.base_address, Ds2Gsr2::CameraCbSize)) {
-                ds2_gsr2->OnVertexConstants(reinterpret_cast<const float*>(vsharp.base_address));
+                const bool is_sd = db_desc.first &&
+                    ds2_gsr2->IsSceneDepth(db_desc.first, texture_cache.GetImage(db_desc.first).image_uid);
+                ds2_gsr2->OnVertexConstants(reinterpret_cast<const float*>(vsharp.base_address),
+                                            false, is_sd, 0, Regs().num_indices);
+            }
+            bool patched_stream = false;
+            if (stage.sw_stage == Shader::SwStage::Fragment && vsharp.GetSize() == 1024 &&
+                vsharp.base_address != 0 && ds2_gsr2->JitterOn() && scene_started &&
+                scene_targets->Reduced() && memory->IsValidGpuMapping(vsharp.base_address, 1024)) {
+                alignas(16) float patched_cb[256];
+                std::memcpy(patched_cb, reinterpret_cast<const void*>(vsharp.base_address), 1024);
+                const auto sz = scene_targets->Size();
+                if (ds2_gsr2->PatchFragmentConstants(patched_cb, 1024, sz.width, sz.height)) {
+                    auto& vk_buffer = buffer_cache.GetStreamBuffer();
+                    const u64 offset = vk_buffer.Copy(patched_cb, 1024, alignment);
+                    if (!desc.IsSpecial()) {
+                        push_data.AddOffset(binding.buffer, 0);
+                    }
+                    buffer_infos.emplace_back(vk_buffer.Handle(), offset, 1024);
+                    patched_stream = true;
+                }
             }
             if (FrameCapture::Active() && vsharp.base_address != 0 && vsharp.GetSize() != 0 &&
                 memory->IsValidGpuMapping(vsharp.base_address, 0)) {
@@ -2099,7 +2143,9 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                                      reinterpret_cast<const void*>(vsharp.base_address),
                                      memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize()));
             }
-            if (vsharp.base_address == 0 || vsharp.GetSize() == 0) {
+            if (patched_stream) {
+                // Already bound patched stream-buffer slice above.
+            } else if (vsharp.base_address == 0 || vsharp.GetSize() == 0) {
                 buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
             } else {
                 const u64 size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());

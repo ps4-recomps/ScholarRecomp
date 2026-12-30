@@ -17,7 +17,7 @@ struct Values {
     std::atomic<int> display_mode{0};
     std::atomic<bool> vsync{true};
     std::atomic<bool> fsr1{false};
-    std::atomic<int> upscaler{0}; ///< 0: Bilinear, 1: AMD FSR 1.0 (Spatial), 2: Snapdragon GSR 2 (Temporal)
+    std::atomic<int> upscaler{0}; ///< 0: Bilinear, 1: AMD FSR 1.0 (Spatial), 2: Snapdragon GSR 2 (Temporal), 3: AMD FSR 3.1 (Temporal)
     std::atomic<bool> rcas{false};
     std::atomic<int> rcas_strength{75};
     std::atomic<int> scene_resolution{0}; ///< 0: 1080p, 1: 900p, 2: 720p, 3: 600p, 4: 540p (live)

@@ -918,7 +918,7 @@ private:
             settings_.Set(kUpscalerKey, "fsr1");
         }
         if (ui.Choice("Upscaler", kUpscalerHelp, kUpscalerKey, "off",
-                      {{"off", "Bilinear"}, {"fsr1", "FSR 1.0"}, {"gsr2", "GSR 2"}}, 3)) {
+                      {{"off", "Bilinear"}, {"fsr1", "FSR 1.0"}, {"gsr2", "GSR 2"}, {"fsr3", "FSR 3.1"}}, 4)) {
             settings_.Set(kUpscaleKey, settings_.Get(kUpscalerKey, "off") == "fsr1" ? "1" : "0");
         }
         ui.Toggle("Sharpening (RCAS)", kSharpenHelp, kSharpenKey, true, "Off", "On");

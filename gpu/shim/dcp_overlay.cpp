@@ -272,7 +272,8 @@ void ImageTab() {
                   G::SceneResolutionCount,
                   "Internal 3D resolution (switches live). Lowering to 900p, 720p or 540p boosts FPS in heavy areas.");
         ChoiceRow("Upscaler", s.upscaler, G::UpscalerNames.data(), nullptr, G::UpscalerCount,
-                  "Snapdragon GSR 2 (Temporal): multi-frame super-resolution + TAA with native 1080p HUD. "
+                  "AMD FSR 3.1 (Temporal): highest-quality temporal super-resolution + reactive mask with native 1080p HUD. "
+                  "Snapdragon GSR 2 (Temporal): lightweight mobile temporal upscaler with native 1080p HUD. "
                   "AMD FSR 1.0 (Spatial): single-frame EASU. Active when Render resolution is below 1080p.");
         s.fsr1.store(s.upscaler.load(std::memory_order_relaxed) == G::UpscalerFsr1, std::memory_order_relaxed);
         ImGui::BeginDisabled(rcas_blocked);
@@ -295,11 +296,14 @@ void ImageTab() {
         std::snprintf(text, sizeof(text), "%d x %d", ww, wh);
         InfoRow("Window", text);
         const int up_mode = s.upscaler.load(std::memory_order_relaxed);
-        const bool gsr2_active = s.scene_resolution.load(std::memory_order_relaxed) != 0 &&
-                                 up_mode == G::UpscalerGsr2;
+        const bool reduced = s.scene_resolution.load(std::memory_order_relaxed) != 0;
+        const bool gsr2_active = reduced && up_mode == G::UpscalerGsr2;
+        const bool fsr3_active = reduced && up_mode == G::UpscalerFsr3;
         const char* upscaler_status =
-            gsr2_active ? (s.rcas_applied ? "Snapdragon GSR 2 + RCAS (1080p HUD)"
-                                          : "Snapdragon GSR 2 (1080p HUD)")
+            fsr3_active ? (s.rcas_applied ? "AMD FSR 3.1 + RCAS (1080p HUD)"
+                                          : "AMD FSR 3.1 (1080p HUD)")
+            : gsr2_active ? (s.rcas_applied ? "Snapdragon GSR 2 + RCAS (1080p HUD)"
+                                            : "Snapdragon GSR 2 (1080p HUD)")
             : upscaling ? (up_mode == G::UpscalerFsr1
                                ? (s.rcas ? "FSR 1.0 (EASU + RCAS)" : "FSR 1.0 (EASU)")
                                : (s.rcas ? "Linear + RCAS (single pass)" : "Bilinear"))

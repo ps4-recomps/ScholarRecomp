@@ -426,6 +426,8 @@ uint32_t findMemoryTypeIndex(
     vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
 
     uint32_t bestCandidate = UINT32_MAX;
+    uint32_t umaFallback = UINT32_MAX;
+    VkMemoryPropertyFlags umaProperties = 0;
 
     for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
         const VkMemoryPropertyFlags memoryProperties = memProperties.memoryTypes[i].propertyFlags;
@@ -440,9 +442,16 @@ uint32_t findMemoryTypeIndex(
         if ((memRequirements.memoryTypeBits & (1u << i)) &&
             (memoryProperties & requestedProperties) == requestedProperties) {
 
-            // if just device-local memory is requested, make sure this is the invisible heap to prevent over-subscribing the local heap
-            if (requestedProperties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT && (memoryProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
+            // Prefer the invisible DEVICE_LOCAL heap on discrete GPUs, but keep a UMA fallback
+            // for unified-memory GPUs (Adreno/Turnip, Apple Silicon, ReBAR) where all DEVICE_LOCAL
+            // memory types are also HOST_VISIBLE.
+            if (requestedProperties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT && (memoryProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
+                if (umaFallback == UINT32_MAX) {
+                    umaFallback = i;
+                    umaProperties = memoryProperties;
+                }
                 continue;
+            }
 
             bestCandidate = i;
             outProperties = memoryProperties;
@@ -451,6 +460,11 @@ uint32_t findMemoryTypeIndex(
             if ((requestedProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (memoryProperties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
                 return bestCandidate;
         }
+    }
+
+    if (bestCandidate == UINT32_MAX && umaFallback != UINT32_MAX) {
+        outProperties = umaProperties;
+        return umaFallback;
     }
 
     return bestCandidate;

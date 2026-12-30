@@ -271,6 +271,14 @@ void Load(const std::string& path) {
             v.upscaler = DcpGraphics::UpscalerOff;
         }
     }
+    if (const char* env = std::getenv("DCP_FSR3"); env && *env) {
+        if (ParseBool(env, false)) {
+            v.upscaler = DcpGraphics::UpscalerFsr3;
+            v.fsr1 = false;
+        } else if (v.upscaler == DcpGraphics::UpscalerFsr3) {
+            v.upscaler = DcpGraphics::UpscalerOff;
+        }
+    }
     if (const char* env = std::getenv("DCP_RCAS"); env && *env) {
         v.rcas = ParseBool(env, v.rcas);
     }

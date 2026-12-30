@@ -92,7 +92,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         return one_of({"1080p", "900p", "720p", "600p", "540p"});
     }
     if (key == kUpscalerKey) {
-        return one_of({"off", "fsr1", "gsr2"});
+        return one_of({"off", "fsr1", "gsr2", "fsr3"});
     }
     if (key == kButtonPromptsKey) {
         return one_of({"ps4", "xbox", "nintendo"});

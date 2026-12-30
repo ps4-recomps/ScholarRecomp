@@ -42,7 +42,7 @@ if [[ $status != 124 ]] || grep -qE 'GLIBC_|GLIBCXX|error while loading|cannot o
 fi
 grep -q 'Launcher: shown' launcher.log || { echo 'FAIL: the launcher did not open its window' >&2; exit 1; }
 [[ -d $work/beside/logs ]] || { echo 'FAIL: no logs folder beside the AppImage' >&2; exit 1; }
-if ! diff <(find squashfs-root | sort) before.txt >/dev/null; then
+if [[ "$(find squashfs-root | sort)" != "$(cat before.txt)" ]]; then
     echo 'FAIL: data was written inside the AppImage contents' >&2
     exit 1
 fi

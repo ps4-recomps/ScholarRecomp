@@ -197,7 +197,8 @@ if (( ! skip_deps )); then
     [[ -f $lib_dir/libZycore.a ]] || cp "$(find "$b_dir/zydis" -name libZycore.a | head -1)" "$lib_dir/"
     if [[ ! -f $inc_dir/Zycore/Defines.h ]]; then
         cp -a "$src_dir/zydis/dependencies/zycore/include/Zycore" "$inc_dir/"
-        cp "$(find "$b_dir/zydis" -name ZycoreExportConfig.h | head -1)" "$inc_dir/"
+        zycore_exp=$(find "$b_dir/zydis" -name ZycoreExportConfig.h | head -1 || true)
+        [[ -n $zycore_exp ]] && cp "$zycore_exp" "$inc_dir/"
     fi
 
     # 9. BoringSSL libcrypto

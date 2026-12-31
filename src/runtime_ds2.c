@@ -22,13 +22,6 @@ static void GUEST_HOOK_ABI sentinel_role(GuestRegs *regs) {
 }
 
 static void GUEST_HOOK_ABI sentinel_spawn(GuestRegs *regs) {
-    const uint8_t *gen = *(const uint8_t **)(regs->rdi + 0x58);
-    if (gen) {
-        uint32_t reg;
-        memcpy(&reg, gen + 8, sizeof(reg));
-        if (gen[132] == 1 || gen[132] == 3)
-            printf("Signs: request %u kind %u\n", reg, gen[132]);
-    }
     if (sentinel_skip_spawn(regs->rdi)) regs->skip = 1;
 }
 
@@ -48,12 +41,12 @@ size_t runtime_ds2_hooks(uint8_t *image, uint64_t size, uint64_t entry, uint8_t 
             {"sentinel_tick", 0x296420, 14, {0}, sentinel_tick},
         };
         const uint32_t crc[] = {0xccdf2c72, 0xf7ba9982, 0xe4c45216};
-        size_t count = mode ? sizeof(hooks) / sizeof(hooks[0]) : 2;
+        size_t count = mode ? sizeof(hooks) / sizeof(hooks[0]) : 1;
         size_t bad;
         for (size_t i = 0; i < count; ++i) {
             GuestHook *h = &hooks[i];
             if (size != id.size || crc32(0, image + h->offset, h->length) != crc[i]) {
-                puts("Sentinels: unsupported image");
+                puts("Co-op: unsupported image");
                 return 0;
             }
             memcpy(h->original, image + h->offset, h->length);
@@ -63,10 +56,10 @@ size_t runtime_ds2_hooks(uint8_t *image, uint64_t size, uint64_t entry, uint8_t 
         if (mode && !invader_prepare_sentinel(mode, chance)) mode = 0;
         if (signs && invader_prepare_signs(app0, signs, gold)) gold_role = mode ? 4 : 3;
         if (!mode && !gold_role) return 0;
-        if (!mode) count = 2;
+        if (!mode) count = 1;
         status = guest_hooks_install(image, size, entry, &id, hooks, count, stubs, room, &bad);
         if (status != GUEST_HOOK_OK) {
-            fprintf(stderr, "Sentinels: %s\n", guest_hook_status_text(status));
+            fprintf(stderr, "Co-op: %s\n", guest_hook_status_text(status));
             invader_configure(NULL, 0);
             return 0;
         }

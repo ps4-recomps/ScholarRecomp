@@ -156,11 +156,7 @@ struct SignBuilder {
         auto& reg = invasion ? invasion->registration : file(path);
         auto& event = invasion ? invasion->event.data : file("ezstate/event_" + name + ".esd");
         auto& deck = session.signs;
-        std::vector<SentinelEvent::Step> steps = {
-            {{}, {0x41, 0xa1}},
-            {{{140402, {0, 1, 0}}}, {0x82, 0xe1, 0x22, 2, 0, 0x40, 0x85, 0xa6, 0xa1}},
-            {{}, {0x41, 0xa1}},
-            {{{130001, {}}}, {0x41, 0xa1}}};
+        std::vector<SentinelEvent::Step> steps = {{{}, {0x41, 0xa1}}};
         std::vector<unsigned> registrations;
         auto original = gen;
         for (unsigned i = 0; i < sites.size(); ++i) {
@@ -192,13 +188,24 @@ struct SignBuilder {
             auto r = add_sign_row(reg, rid, registration);
             put(reg, r, deck.first + i);
             registrations.push_back(rid);
-            steps[2].commands.push_back({131741, {id}});
+            steps[0].commands.push_back({131741, {id}});
         }
         for (auto rid : registrations)
             deck.rows[path].push_back(param_row(reg, rid));
-        for (unsigned j = 0; j < get(event, 40); ++j)
-            require(get(event, 180 + j * 32) != 118199);
-        SentinelEvent(event).install(0, steps);
+        // An independent top-level group is not scheduled by the map.
+        // Chain once through a helper, then resume the original transition.
+        constexpr unsigned helper_id = 2147482999;
+        for (unsigned i = 0; i < get(event, 40); ++i)
+            require(get(event, 180 + i * 32) != helper_id);
+        auto startup = [&] {
+            auto state = 108 + get(event, 188);
+            require(!get(event, state) && get(event, state + 16) == 1);
+            auto c = 108 + get(event, 108 + get(event, state + 8));
+            require(get(event, c + 48) == 2 && get<uint16_t>(event, 108 + get(event, c + 40)) == 0xa141);
+            return c;
+        };
+        auto first = SentinelEvent(event).install(startup(), steps, helper_id);
+        put(event, startup(), first);
         if (invasion) {
             invasion->row += 24 * sites.size();
             if (session.summon) {

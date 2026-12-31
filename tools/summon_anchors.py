@@ -35,7 +35,7 @@ def parts(data):
                 part = u32(data, section + 16 + i * 8)
                 start = part + u32(data, part)
                 model = data[start:start + 64].decode("utf-16le", errors="replace").split("\0")[0]
-                if model.startswith(("o00_0100_", "o00_0500_", "o00_0501_")):
+                if model.startswith(("o00_0100_", "o00_050")):
                     yield model, u32(data, part + 160), struct.unpack_from("<3f", data, part + 16)
             return
         following = u32(data, section + 8 + count * 8)

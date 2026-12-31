@@ -372,7 +372,7 @@ struct SentinelEvent {
         }
     }
 
-    unsigned install(unsigned spawn, const std::vector<Step>& steps) {
+    unsigned install(unsigned spawn, const std::vector<Step>& steps, unsigned group = 2147483000) {
         unsigned n = steps.size(), commands = 0, args = 0;
         for (auto& step : steps) {
             commands += step.commands.size();
@@ -394,8 +394,8 @@ struct SentinelEvent {
             return relocate(start[i]) + stride[i] * count[i] + extra[i].size();
         };
         const auto first = next(States);
-        const int64_t destination = spawn ? int64_t(relocate(get(data, spawn))) : -1;
-        append(extra[Groups], {spawn ? 2147483000 : 118199, first, n, first});
+        const int64_t destination = relocate(get(data, spawn));
+        append(extra[Groups], {group, first, n, first});
         for (unsigned i = 0; i < n; ++i) {
             const auto& step = steps[i];
             auto size = static_cast<int64_t>(step.commands.size());

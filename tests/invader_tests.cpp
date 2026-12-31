@@ -144,9 +144,16 @@ static void check_signs(const char* game, int mode, int gold, bool combined) {
         auto next = read_file("param/generatorregistparam" + suffix + ".param");
         auto script = read_file(eventPath);
         CHECK(get(script, 20) + 108 == script.size());
-        auto group = 180 + 32 * (get(script, 40) - 1);
-        CHECK(get(script, group) == 118199);
-        unsigned state = 108 + get(script, group + 8) + 2 * 72;
+        unsigned group = 180;
+        while (group < 180 + 32 * get(script, 40) && get(script, group) != 2147482999) group += 32;
+        CHECK(group < 180 + 32 * get(script, 40));
+        CHECK(get(script, group) == 2147482999);
+        unsigned state = 108 + get(script, group + 8);
+        unsigned start = 108 + get(script, 188);
+        unsigned transition = 108 + get(script, 108 + get(script, start + 8));
+        CHECK(get(script, transition) + 108 == state);
+        unsigned resume = 108 + get(script, 108 + get(script, state + 8));
+        CHECK(get(script, resume) + 108 >= start && get(script, resume) + 108 < start + 72 * get(script, 196));
         CHECK(get(script, state + 32) == n);
         std::set<unsigned> unique;
         for (unsigned i = 0; i < n; ++i) {
@@ -288,11 +295,10 @@ int main(int argc, char** argv) {
         }
         CHECK(std::abs(int(hits * 100 / 512) - chance) < 10);
     }
-#endif
-#ifdef _WIN32
-    check_signs(argv[1],1,0,false);
-    check_signs(argv[1],2,100,false);
-    check_signs(argv[1],3,50,true);
+    check_signs(argv[1], 1, 0, false);
+    check_signs(argv[1], 2, 100, false);
+    check_signs(argv[1], 3, 50, true);
+    puts("PASS: 70 bonfires, 38 gates, stock signs, color rolls and combined defender overlays");
 #endif
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));

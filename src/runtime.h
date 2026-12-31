@@ -129,10 +129,16 @@ const char *runtime_symbol(const char *nid);
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid);
 uintptr_t runtime_kernel_resolve(const char *name);
 uintptr_t runtime_file_resolve(const char *name);
+#if defined(DCP_AOT_BACKEND) && !defined(DCP_ANDROID_APK)
+/* Standalone CPU/GPU diagnostics have no launcher or embedded server. */
+static inline uintptr_t runtime_vonline_resolve(const char *name) { (void)name; return 0; }
+static inline int runtime_vonline_enabled(void) { return 0; }
+#else
 uintptr_t runtime_vonline_resolve(const char *name);
 void runtime_vonline_configure(int enabled, const char *user_dir);
 int runtime_vonline_enabled(void);
 void runtime_vonline_patch_image(uint8_t *image, size_t size);
+#endif
 uintptr_t runtime_services_resolve(const char *name);
 void runtime_file_report(void);
 void runtime_file_configure(const char *app0, const char *user);

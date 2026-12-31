@@ -6,6 +6,8 @@
     android:installLocation="auto">
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+    <!-- Android requires socket permission even for the local loopback server. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x403000" android:required="true" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

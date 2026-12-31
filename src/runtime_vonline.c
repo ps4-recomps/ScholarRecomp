@@ -290,7 +290,9 @@ typedef struct {
 static pthread_mutex_t net_lock = PTHREAD_MUTEX_INITIALIZER;
 static VSocket sockets[MAX_SOCKETS];
 static VEpoll epolls[MAX_EPOLLS];
+#ifdef _WIN32
 static int wsa_ready = 0;
+#endif
 
 static void ensure_wsa(void) {
 #ifdef _WIN32

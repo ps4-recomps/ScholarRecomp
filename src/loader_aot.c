@@ -21,11 +21,11 @@
 #ifdef DCP_ANDROID_APK
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
+#include "dcp_launcher.h"
 #endif
 
 #include "aot_bundle.h"
 #include "aot_runtime.h"
-#include "dcp_launcher.h"
 #include "dcpgpu.h"
 #include "guest_exec.h"
 #include "runtime.h"
@@ -501,6 +501,10 @@ int main(int argc, char **argv) {
         sfo_value(sfo, "TITLE_ID", serial, sizeof(serial), NULL);
         sfo_value(sfo, "ATTRIBUTE", NULL, 0, &attributes);
         snprintf(settings_file, sizeof(settings_file), "%s/ds2.ini", user_dir ? user_dir : ".");
+#ifdef DCP_ANDROID_APK
+        runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir ? user_dir : ".");
+        runtime_vonline_patch_image(g_image, size);
+#endif
         uint64_t sdk = 0;
         if (procparam) memcpy(&sdk, g_image + procparam + 16, 8);
         DcpGpuConfig gpu = {title, serial, user_dir ? user_dir : ".", settings_file,

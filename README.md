@@ -20,73 +20,22 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
 - **Live Upscaling & Frame Pacing (`Insert` or `Hold Select 2s`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
-- **[Virtual Online](#virtual-online)** adds local messages, ghosts, bloodstains, **Virtual Invaders**, **[Virtual Blue Sentinels](#virtual-blue-sentinels)**, **[Virtual Summon Signs](#virtual-summon-signs)**, **[Virtual Duel Signs](#virtual-duel-signs)** (Red Sign Soapstone & Dragon Eye), and **[Virtual Covenants](#virtual-covenants)** (Blue Sentinel Arbiters, Brotherhood of Blood Aura invaders, Bell Keepers, and Rat King guardians with native covenant reward drops) across Windows, Linux / Steam Deck, and Android.
+- **[Virtual Online](docs/virtual-online.md)** recreates DS2's online world locally on `127.0.0.1` across Windows, Linux / Steam Deck, and Android: curated [messages, ghosts, bloodstains & world services](docs/virtual-online.md#messages-ghosts-bloodstains--world-services) (orange bonfire Travel borders, Majula Worldwide Deaths & Victors' Stone), [Virtual Invaders](docs/virtual-online.md#virtual-invaders), [Virtual Summon Signs](docs/virtual-online.md#virtual-summon-signs), [Virtual Blue Sentinels](docs/virtual-online.md#virtual-blue-sentinels), [Virtual Duel Signs](docs/virtual-online.md#virtual-duel-signs), and [Virtual Covenants](docs/virtual-online.md#virtual-covenants).
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
 
 ## Virtual Online
 
-The game stays single-player. Virtual Online runs on your device at `127.0.0.1` and needs no internet connection, PSN account or other players. Choose **Gameplay → Online mode** in the launcher or open the overlay with **Insert** or **Hold Select (2s)**.
+The game stays single-player: Virtual Online runs locally on your device at `127.0.0.1` and needs no internet connection, PSN account, or other players. Configure it under **Gameplay** in the launcher or the in-game overlay (**Insert** or **Hold Select 2s**).
 
-| Setting | Default | Takes effect |
-|---|---|---|
-| Online mode | Virtual Online | On restart. Choose Offline to disable all local online features. |
-| Soapstone messages | On | Immediately |
-| Player ghosts | On | Immediately |
-| Bloodstains | On | Immediately |
-| Virtual Invaders | Off | On restart, with Virtual Online enabled |
-| Virtual Blue Sentinels | Off | On restart, with Virtual Invaders enabled |
-| Sentinel summon chance | 100% | On restart |
-| [Virtual Summon Signs](#virtual-summon-signs) | Off | On restart, with Virtual Online enabled |
-| Gold phantom chance | 50% | On restart, with Virtual Summon Signs enabled |
-| [Virtual Duel Signs](#virtual-duel-signs) | Off | On restart, with Virtual Online enabled |
-| [Virtual Covenants](#virtual-covenants) | Off | On restart, with Virtual Online enabled |
+See the full **[Virtual Online Guide](docs/virtual-online.md)** for setup instructions, supported maps, reward drops, and `ds2.ini` options:
 
-Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings, death replays, worldwide death tally, and Victors' Stone rank stay in your user folder (`vonline_*.bin`). While Virtual Online is active, the bonfire **Travel** menu displays dynamic **orange borders** around active Soul Memory / covenant hotspots (`0x03fa`), the Majula Far Fire obelisk tracks **Worldwide Deaths** (`0x03f0`), and the Majula **Victors' Stone** serves a 50-champion Company of Champions leaderboard with live player registration (`0x03f3`–`0x03f8`).
-
-### Virtual Invaders
-
-**Back up your save before trying this experimental feature.** Virtual Invaders spawn through private cloned generators (`9998`) and registrations (`99999998`) so vanilla Forlorn generators, registrations, and defeat trackers stay intact; the game still autosaves normally.
-
-1. In **Gameplay**, select **Virtual Online** and set **Virtual Invaders** to **25%, 50%, 75% or 100%**.
-2. Restart the game and enter a [supported area](docs/01-research.md#virtual-invaders).
-3. Explore the area. A successful roll selects one native Forlorn trigger. Even at 100%, you must enter that zone and meet the game's invasion conditions.
-
-The game rolls again when it reloads the area's event script. Resting at a bonfire may keep the area loaded. Each launch draws from 256 names and 64 Fashion Souls loadouts spanning melee, bow, pyromancy, sorcery, hex, and miracle archetypes, with four opponents per area. Set the chance to **Off** and restart to restore stock encounters.
-
-Windows, Linux / Steam Deck, and Android testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps.
-
-**Android graphics tip** — On the Galaxy S23 Ultra running Android 15, the stock Adreno driver failed to create a graphics pipeline in Lost Bastille. Turnip T23 and R8 showed a black screen. If you see these symptoms, select Turnip T30 in the launcher and restart the app.
-
-### Virtual Summon Signs
-
-On Windows, Linux / Steam Deck, and Android, enable **Virtual Online** in **Gameplay**, then set **Virtual Summon Signs** to **Bonfires**, **Boss gates** or **Both**. Restart the game. You can leave Virtual Invaders off.
-
-In human form, look for a sign near the bonfire or on the approach to the fog. Touch it to preview the ally and confirm to summon. Use a Human Effigy first if hollow. Native summon restrictions still apply.
-
-**Gold phantom chance** sets the share of new signs that roll gold at startup. The default is 50%. Choose 0% for all white or 100% for all gold. Names and loadouts shuffle when the map loads across four area-scaled progression tiers (early, mid, late, DLC). Gold signs stay on untouched native Heir of the Sun role `3` even when Virtual Blue Sentinels are enabled, preserving the full phantom title and native Sunlight Medal boss-clear reward. Existing signs keep their own characters. [Placement and test coverage](docs/01-research.md#friendly-summon-sign-investigation).
-
-### Virtual Blue Sentinels
-
-Android users upgrading from an earlier build need to rebuild the local game code once in the launcher.
-
-On Windows, Linux / Steam Deck, and Android, enable Virtual Online and Virtual Invaders, then choose **Virtual Blue Sentinels** in **Gameplay**. **Always** allows help regardless of covenant. **Way of Blue** requires membership when the invasion begins. **Off** disables defenders.
-
-Set **Sentinel summon chance** to **25%, 50%, 75% or 100%** and restart. This roll is separate from invasion frequency. With both settings at 50%, roughly one in four map loads will pass both rolls.
-
-All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgraded SotFS co-op human AI. If a red phantom (standard Dark Spirit or Brotherhood of Blood Aura invader) is still present after eight seconds, an eligible defender arrives with a randomized name and archetype loadout. Voluntary duelists, Blue Arbiters, Bell Keepers, and Rat King guardians do not summon Way of Blue defenders, matching original DS2 rules. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
-
-### Virtual Duel Signs
-
-On Windows, Linux / Steam Deck, and Android, enable **Virtual Online** in **Gameplay** and set **Virtual Duel Signs** to **Red Signs**, **Dragon Eye**, or **Both**, then restart. You can leave Virtual Invaders off.
-
-Look near bonfires across the 20 supported areas (including Undead Purgatory and Cathedral of Blue) for glowing crimson Red Sign Soapstone signs (`role 7`, `"Touch Summon Sign"`) and Dragon Eye remnants (`role 13`, `"Touch dragon remnants"`), placed along the bonfire approach arc (`±65°` at `1.85 m`, clear of friendly co-op signs). Touch a sign to preview the duelist and confirm to summon an area-scaled hostile PvP opponent across four progression tiers (64 personas total). Defeating a Red duelist drops a **Token of Spite + Cracked Red Eye Orb** (`ItemLot 84700000`), and defeating a Dragon spirit drops a **Dragon Scale** (`ItemLot 99991000`).
-
-### Virtual Covenants
-
-Enable **Virtual Online** and turn on **Virtual Covenants** in **Gameplay**, then restart.
-
-- **Territory Guardians (works even with Virtual Invaders off):** Spawns randomized Bell Keeper grey spirits (`role 11`, dropping **Titanite Chunk** + Twinkling Titanite / Petrified Dragon Bone / Titanite Slab via `ItemLot 99991002`) in **Belfry Luna** and **Belfry Sol**, and Rat King grey guardians (`role 12`, dropping **Rat Tail + Pharros' Lockstone** via `ItemLot 99991001`) in **Doors of Pharros** and **Grave of Saints**, via private cloned generators (`9994`/`9995`) without modifying stock encounters.
-- **Invader Factions (when Virtual Invaders is also enabled):** Mixes **Blue Sentinel Arbiters** (`role 6`, dropping **Token of Fidelity + Cracked Blue Eye Orb** via `ItemLot 84710000`) and **Brotherhood of Blood Aura** invaders (`role 10`, Rank-2 neon-red aura, dropping **Token of Spite + Cracked Red Eye Orb** via `ItemLot 84700000`) into the 15-map Virtual Invaders pool alongside standard Dark Spirits (`role 8`, dropping **Human Effigy + Awestone** via `ItemLot 99991003`). Blue Sentinel Arbiter frequency scales automatically from your live in-game **Sin** level (`0x03b8` telemetry: `15%` innocent, `40%` Sinner, `60%` Wretch). [Technical details and verification](docs/01-research.md#virtual-duel-signs--virtual-covenants-wave-3).
+- **[Messages, Ghosts, Bloodstains & World Services](docs/virtual-online.md#messages-ghosts-bloodstains--world-services)** — 1,061 curated messages, 64-set white ghosts & bloodstain replays, dynamic **orange bonfire Travel borders**, **Majula Worldwide Deaths**, and the 50-champion **Victors' Stone** leaderboard.
+- **[Virtual Invaders](docs/virtual-online.md#virtual-invaders)** — Opt-in randomized invaders (256 names, 64 archetype Fashion Souls loadouts) across 15 maps via private cloned generators without touching vanilla Forlorn progression.
+- **[Virtual Summon Signs](docs/virtual-online.md#virtual-summon-signs)** — White and Golden Heir of the Sun co-op signs at 108 bonfire and boss-gate sites across 19 maps in 4 progression tiers, preserving native Sunlight Medal boss-clear rewards.
+- **[Virtual Blue Sentinels](docs/virtual-online.md#virtual-blue-sentinels)** — Automatic area-scaled Way of Blue defenders across all 15 invasion maps following original DS2 intervention rules.
+- **[Virtual Duel Signs](docs/virtual-online.md#virtual-duel-signs)** — Bonfire Red Sign Soapstone and Dragon Eye PvP duelists across 20 maps (including Undead Purgatory) with native Token of Spite and Dragon Scale drops.
+- **[Virtual Covenants](docs/virtual-online.md#virtual-covenants)** — Bell Keeper (Belfry Luna/Sol) and Rat King (Doors of Pharros / Grave of Saints) territory guardians plus Sin-aware Blue Sentinel Arbiters and Brotherhood of Blood Aura invaders.
+- **[Settings Reference (`ds2.ini`)](docs/virtual-online.md#settings-reference)** — All UI toggles, config keys, persistence files (`vonline_*.bin`), and platform troubleshooting notes.
 
 ## Building from Source
 
@@ -104,6 +53,7 @@ Enable **Virtual Online** and turn on **Virtual Covenants** in **Gameplay**, the
 
 | Doc | Contents |
 |---|---|
+| [docs/virtual-online.md](docs/virtual-online.md) | Complete Virtual Online guide: settings, world services, invaders, summon/duel signs, covenants, and reward drops |
 | [docs/architecture.md](docs/architecture.md) | Pluggable execution architecture (native x86-64 oracle + AOT ARM64 static lifter), PAL, and GPU strategy |
 | [docs/03-plan.md](docs/03-plan.md) | Phased roadmap and completed milestones |
 | [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D16`) |

@@ -2,7 +2,7 @@
 
 Status key: ☐ not started · ◐ in progress · ☑ done
 
-See the [architecture overview](architecture.md), [decision log](decisions.md) and [player guide](../README.md#virtual-online).
+See the [architecture overview](architecture.md), [decision log](decisions.md), and [Virtual Online guide](virtual-online.md).
 
 ---
 

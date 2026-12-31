@@ -103,3 +103,8 @@ See the [architecture overview](architecture.md), [decision log](decisions.md) a
   * Added native **FFmpeg** `libSceAvPlayer` backend (`#ifdef DCP_AVPLAYER_FFMPEG` in `src/runtime_avplayer.c`, auto-detected via `pkg-config` in `CMakeLists.txt`, sharing the Android `libmediandk` buffer pool / A/V sync / NV12 / PCM16 pipeline) compiled against a minimal static LGPL-2.1 FFmpeg 7.1.1 (`mov` + `h264`/`hevc`/`aac` + `swscale`/`swresample` with AVX2 SIMD, zero transitive codec `.so` bloat).
   * Updated Linux AppImage packaging (`tools/package-linux.sh`, `tools/package-release-linux.sh`, `packaging/linux/AppRun`, `packaging/linux/dark-souls-2-sotfs.desktop`, `packaging/README-linux.txt`, `launcher/paths.cpp`) and Steam Deck handheld overlay scaling (`gpu/shim/dcp_overlay.cpp`), producing a clean **`17 MiB`** zero-game-code `DarkSouls2SotFS-v0.1.0-x86_64.AppImage`.
   * Verified end-to-end live on Steam Deck (SteamOS, AMD Custom GPU 0405 RADV VANGOGH, Vulkan 1.4.350, PipeWire audio, built-in Steam Deck Controller): `0 missing` imports, unified SDL3+ImGui launcher, full 1080p H.264 + 6-channel AAC `movie/prologue.mp4` FFmpeg playback (`216` video frames + `423` audio packets) with clean `touchpad` skip teardown, and live 1080p 3D gameplay in Things Betwixt.
+
+### Friendly summon signs
+
+* ☑ [Windows feasibility test](01-research.md#friendly-summon-sign-investigation) for white and gold previews and summons with a randomized persona.
+* ☐ Test additional signs at bonfires and boss gates while preserving native signs and Blue Sentinel behavior.

@@ -102,3 +102,7 @@ The regulation, English names and Bastille event are listed above.
 | `menu/text/portuguese/npcmenu.fmg` | `d242ddc099f1eae43a83e021c8572294a2c48ff907a0ce3c3e495ac876bb0a0a` |
 | `menu/text/russian/npcmenu.fmg` | `89721ee2d47fcad4f1d4f8bb31f8edb85805304b69c84231c7cb6a5a7cc42318` |
 | `menu/text/spanish/npcmenu.fmg` | `119f94c173d492d8e8c61a89e3dd790327913856707e49d4b5b956a250af1839` |
+
+## Friendly sign anchor inventory (CUSA01589 1.02)
+
+SHA-256 of the 56-file input manifest for `tools/summon_anchors.py` is `8b305f1650aa4e12eb65775269cf395a8e1d805a59c7192431b3cbf4b73dd013`. For each of the 28 map names M matching `m??_??_00_00`, include `map/M/M.msb` and `param/mapobjectinstanceparam_M.param`. Sort by relative path, then concatenate the lowercase SHA-256, two spaces, the forward-slash path and LF for each file. The regulation hash is listed above.

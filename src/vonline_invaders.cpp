@@ -151,7 +151,17 @@ Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
     return dst;
 }
 
-Bytes build_regulation(Bytes dcx, const Roster& roster) {
+#ifdef _WIN32
+unsigned param_row(const Bytes& data, unsigned id, unsigned base = 0) {
+    for (unsigned i = 0; i < get<uint16_t>(data, base + 10); ++i) {
+        unsigned p = base + 64 + i * 24;
+        if (get(data, p) == id) return base + get(data, p + 8);
+    }
+    throw std::runtime_error("missing sentinel row");
+}
+#endif
+
+Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
     uLongf length = __builtin_bswap32(get(dcx, 28));
     require(length == 9102020);
     Bytes b(length);
@@ -169,6 +179,17 @@ Bytes build_regulation(Bytes dcx, const Roster& roster) {
             if (get(b, q) > off) put<uint32_t>(b, q, get(b, q) + updated.size() - len);
         }
     }
+#ifdef _WIN32
+    if (blue) {
+        // ChrNetworkPhantomParam is shared by all co-op phantoms.
+        // This tint is intentionally limited to the diagnostic session.
+        const auto role = param_row(b, 1, get(b, 64 + 35 * 24 + 16));
+        require(get(b, role) == 2);
+        put(b, role, 3u);
+    }
+#else
+    (void)blue;
+#endif
     uLongf size = compressBound(b.size());
     dcx.resize(76 + size);
     require(compress2(dcx.data() + 76, &size, b.data(), b.size(), 9) == Z_OK);
@@ -290,15 +311,71 @@ struct MapFiles {
     }
 };
 
+#ifdef _WIN32
+void prepare_guard(Event& event) {
+    auto& b = event.data;
+    constexpr unsigned base = Event::base;
+    // Retire Glencour's sign and reuse its existing generator argument (550).
+    put<uint64_t>(b, base + event.state(118123, 0) + 16, 0);
+    const unsigned command = get(b, base + event.state(118123, 1) + 24);
+    require(command == 271728);
+    put(b, base + command, 1u);
+    put(b, base + command + 4, 131741u);
+
+    // The invasion helper generates red in state 1. Delay entry into
+    // state 4 and issue the second GenerateNpcPhantom there.
+    const auto wait = event.condition(event.state(2147483507, 1));
+    const auto arrival = event.state(2147483507, 4);
+    require(get(b, wait) == arrival && get(b, base + arrival + 32) == 0);
+    put<uint64_t>(b, base + arrival + 24, command);
+    put<uint64_t>(b, base + arrival + 32, 1);
+    // Zone 2 is unreachable in this fixture. Borrow its argument storage
+    // for a copy of the native timer expression, leaving the original intact.
+    constexpr unsigned timer = 375072 - base;
+    std::copy_n(b.begin() + base + 371436, 16, b.begin() + base + timer);
+    put(b, base + timer + 4, 8.0);
+    put<uint64_t>(b, wait + 40, timer);
+    put<uint64_t>(b, wait + 48, 16);
+}
+#endif
+
 struct Session {
     std::mt19937 random;
     unsigned chance;
     Roster roster;
     std::array<MapFiles, std::size(areas)> maps;
     std::map<std::string, Bytes, std::less<>> fixed;
+#ifdef _WIN32
+    std::filesystem::path game;
+    bool sentinel = false;
+
+    void enable_sentinel() {
+        auto& m = maps[2];
+        auto& gen = fixed.at("param/generatorparam_m10_16_00_00.param");
+        constexpr auto loc = "param/generatorlocation_m10_16_00_00.param";
+        auto& locations = fixed[loc];
+        locations = load(game / loc, 0x214032f0);
+        const auto guard = param_row(gen, 550), red = param_row(gen, 932);
+        const auto position = param_row(locations, 550);
+        require(get(gen, guard + 8) == 85000002 && gen[guard + 3] == 225);
+        std::copy_n(gen.begin() + red, 160, gen.begin() + guard);
+        put(gen, guard + 8, 85000002u);
+        gen[guard + 3] = 225;
+        m.registration[param_row(m.registration, 85000002) + 12] = 2;
+        put(locations, position, -49.f);
+        put(locations, position + 4, 5.35f);
+        put(locations, position + 8, 66.4f);
+        prepare_guard(m.event);
+        fixed[regulation] = build_regulation(load(game / regulation, 0x2a28af25), roster, true);
+        sentinel = true;
+    }
+#endif
 
     Session(const std::filesystem::path& root, unsigned percent, unsigned seed)
         : random(seed), chance(percent), roster(roll(random)) {
+#ifdef _WIN32
+        game = root;
+#endif
         fixed[regulation] = build_regulation(load(root / regulation, 0x2a28af25), roster);
         for (auto locale : {"english", "chinese", "french", "germany", "italian", "japanese", "korean",
                             "neutralspanish", "polish", "portuguese", "russian", "spanish"}) {
@@ -349,7 +426,10 @@ struct Session {
             }
             if (path == m.script) {
                 const bool armed = draw(100) < chance;
-                const unsigned zone = a.zones ? draw(a.zones) : 0;
+                unsigned zone = a.zones ? draw(a.zones) : 0;
+#ifdef _WIN32
+                if (sentinel && i == 2) zone = 0;
+#endif
                 const unsigned state = armed ? (a.zones ? m.zone_id(a, zone) : 2) : 1;
                 put(m.event.data, m.event.condition(m.event.state(a.group, 0)),
                     m.event.state(a.group, state));
@@ -391,6 +471,20 @@ void invader_configure(const char* app0, int percent) {
         std::fprintf(stderr, "Invaders: using stock files (%s)\n", e.what());
     }
 }
+
+#ifdef _WIN32
+int invader_prepare_sentinel() {
+    if (!session || session->chance != 100) return 0;
+    try {
+        session->enable_sentinel();
+        return 1;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Sentinel: reverting to stock files (%s)\n", e.what());
+        session.reset();
+        return 0;
+    }
+}
+#endif
 
 InvaderFile invader_open(const char* path) {
     if (!session) return {};

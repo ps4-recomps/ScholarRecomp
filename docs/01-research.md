@@ -117,3 +117,12 @@ On ARM64, Matching2 supplies guest addresses for the context and world-list call
 On Android 15 (Adreno 740, Turnip T30), the local server handled login and message-list requests and served ghost and bloodstain data. Separate Lost Bastille test launches with `virtual_invaders_percent=100` and seeds 75 and 87 showed RedThorn and DuskDrake respectively, with different gear and visible damage. Seed 47 at 25% skipped the encounter. These are deterministic examples. The ARM64 audit covers the rate distribution separately.
 
 A separate disposable save positioned at the Dragon Aerie trigger produced LostWolf with loadout 17 at 100% and seed 87. The game displayed the invasion banner and the phantom attacked. These tests used copies of saves positioned for the encounters. They do not establish natural traversal or repeated victories on one save.
+## Blue Sentinel spike
+
+Windows x64 diagnostic for CUSA01589 1.02. Use a disposable profile at the Lost Bastille rampart, set `virtual_invaders_percent=100` in its `ds2.ini` and launch with `DCP_VIRTUAL_ONLINE=1`, `DCP_BLUE_SPIKE=1` and `DCP_INVADER_SEED=75`. Leave `DCP_BASTILLE_SPIKE` unset. Restart without the blue switch to restore normal summons. The game can save rewards and progression.
+
+The spike pins m10_16 to the first trigger zone. It repurposes Glencour's sign (generator 550, registration 85000002) and uses the automatic queue like red generator 932. In event group 2147483507, state 1 requests the invader and state 4 requests the defender after an eight-second timer. This is a timed request without a check for an active invader.
+
+The role lookup at image offset `0x4ac040` reads generator byte 132. The Windows hook returns co-op role 1 for the modified generator. Changing the first field of ChrNetworkPhantomParam row 1 from 2 to 3 colors **all co-op phantoms** blue for the session. Role 5 produced no visible defender in a separate trial. Its proposed use for automatic Sentinel matchmaking remains a hypothesis.
+
+The eight-second Windows test showed RedThorn's invasion banner first, followed by Glencour's summon banner and combat. In both this test and an earlier run with a three-second timer, blue Masterless Glencour traded damage with RedThorn and defeated him while the host stood idle. The game displayed the victory message, one Human Effigy and a soul count of 6,000. Glencour remained after victory. This prototype uses the ordinary summon banner and co-op AI. Covenant eligibility, dedicated defender targeting, automatic dismissal and other areas remain open.

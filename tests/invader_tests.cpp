@@ -141,8 +141,23 @@ int main(int argc, char** argv) {
         }
         CHECK(targets.size() == m.zones);
     }
+#ifdef _WIN32
+    const char* location = "param/generatorlocation_m10_16_00_00.param";
+    CHECK(!invader_size(location));
+    CHECK(invader_prepare_sentinel());
+    CHECK(invader_size(location));
+    auto spike = read_file("ezstate/event_m10_16_00_00.esd");
+    CHECK(get(spike, 108 + 44656 + 16) == 0);
+    CHECK(get(spike, 108 + 148696 + 24) == 271728);
+    CHECK(get(spike, 108 + 271728 + 4) == 131741);
+    for (int n = 0; n < 16; ++n)
+        CHECK(read_file("ezstate/event_m10_16_00_00.esd") == spike);
+#endif
     for (unsigned chance : {25, 50, 75}) {
         invader_configure(argv[1], chance);
+#ifdef _WIN32
+        CHECK(!invader_prepare_sentinel() && !invader_size(location));
+#endif
         unsigned hits = 0;
         for (unsigned n = 0; n < 512; ++n) {
             auto event = read_file("ezstate/event_m10_16_00_00.esd");

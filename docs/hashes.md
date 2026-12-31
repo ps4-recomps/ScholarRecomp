@@ -39,6 +39,7 @@ The regulation, English names and Bastille event are listed above.
 | `param/generatorparam_m10_14_00_00.param` | `bcad8e841e1179c5d9e7b36bb288c8ddfdd4656037b1fa91b600777e7fb7bb40` |
 | `param/generatorregistparam_m10_14_00_00.param` | `d2c11a2f802570ed860000d49338629d0ea88028c192894231cc3e812e8ac1ef` |
 | `param/generatorparam_m10_16_00_00.param` | `d34e3bec0f580710d80d2ae2e8f5fb0cc2a0aa9a2ebcf3e8a0886afc08292216` |
+| `param/generatorlocation_m10_16_00_00.param` (Blue Sentinel spike) | `79cd14cc90c1f23ba39d42416a6470d1b63c008f5bb85a6c050a4ad4b8bfba69` |
 | `param/generatorregistparam_m10_16_00_00.param` | `4fd1f7c64d2111aab70372d2130cc84272a359ab7af5f684486f8ec7a56e48b4` |
 | `ezstate/event_m10_17_00_00.esd` | `33384491bf9af9d313a8b9c5d7b097d8efe0c687574ba5c4849e5de9c49063c8` |
 | `param/generatorparam_m10_17_00_00.param` | `18a6f45ad93d8f66bbd308c2a5815c28fa347d134e68d463cd5fec37c415e1a2` |

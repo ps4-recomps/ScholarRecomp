@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <cpuid.h>
 #include "runtime.h"
+#include "vonline_invaders.h"
 #include "trophies/trophy_runtime.h"
 #include "dcpgpu.h"
 #include "dcp_launcher.h"
@@ -786,6 +787,9 @@ int main(int argc, char **argv) {
     }
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
+        const char *spike = getenv("DCP_BASTILLE_SPIKE");
+        if (runtime_vonline_enabled() && !(spike && !strcmp(spike, "1")))
+            invader_configure(app0, dcp_invader_chance(settings_file));
         runtime_content_addons(app0);
         char sfo[4096], id[16]="";
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);

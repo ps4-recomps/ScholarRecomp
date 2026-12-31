@@ -31,6 +31,7 @@ struct Values {
     std::atomic<bool> virtual_online_messages{true}; ///< show soapstone messages in Virtual Online (live)
     std::atomic<bool> virtual_online_ghosts{true}; ///< show white-phantom player ghosts in Virtual Online (live)
     std::atomic<bool> virtual_online_bloodstains{true}; ///< show bloodstains & death replays in Virtual Online (live)
+    std::atomic<int> virtual_invaders_percent{0};
     // Set by the presenter: sharpening ran on the last frame, the game's image and the window it is shown in.
     std::atomic<bool> rcas_applied{false};
     std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};

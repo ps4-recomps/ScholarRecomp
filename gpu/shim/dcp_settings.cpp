@@ -96,6 +96,9 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.virtual_online_ghosts = ParseBool(value, v.virtual_online_ghosts);
     } else if (key == "virtual_online_bloodstains") {
         v.virtual_online_bloodstains = ParseBool(value, v.virtual_online_bloodstains);
+    } else if (key == "virtual_invaders_percent") {
+        const int percent = ParseInt(value, 0);
+        v.virtual_invaders_percent = percent >= 0 && percent <= 100 && percent % 25 == 0 ? percent : 0;
     } else if (key == "window_width") {
         v.requested_width = std::clamp(ParseInt(value, 0), 0, 16384);
     } else if (key == "window_height") {
@@ -331,6 +334,7 @@ bool Save() {
         {"virtual_online_messages", flag(v.virtual_online_messages)},
         {"virtual_online_ghosts", flag(v.virtual_online_ghosts)},
         {"virtual_online_bloodstains", flag(v.virtual_online_bloodstains)},
+        {"virtual_invaders_percent", std::to_string(v.virtual_invaders_percent.load())},
         {"show_fps", flag(v.show_fps)},
         {"overlay_scale", std::to_string(v.overlay_scale.load())},
         {"overlay_corner", std::to_string(v.overlay_corner.load())},

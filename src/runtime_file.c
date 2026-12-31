@@ -5,6 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "vonline_invaders.h"
 #include "dcpgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,7 @@ typedef struct {
 _Static_assert(sizeof(GuestStat)==120,"FreeBSD stat layout");
 
 typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Listing;
-typedef struct { int used, host; Listing *dir; size_t position; char path[512]; } File;
+typedef struct { int used, host; Listing *dir; size_t position; char path[512]; InvaderFile overlay; } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
@@ -340,6 +341,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     for (int i=3;i<MAX_FILES;++i) if (!files[i].used) { fd=i; break; }
     if (fd<0) { pthread_mutex_unlock(&lock); if (host>=0) close(host); free_listing(dir); return -EMFILE; }
     files[fd]=(File){.used=1,.host=host,.dir=dir};
+    if (!dir && game_path(guest)) files[fd].overlay=invader_open(guest);
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
     pthread_mutex_unlock(&lock);
@@ -357,6 +359,7 @@ static int64_t do_close(int fd) {
     if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
     if (f->host>=0) close(f->host);
     free_listing(f->dir);
+    free(f->overlay.bytes);
     *f=(File){0};
     pthread_mutex_unlock(&lock);
     return 0;
@@ -385,10 +388,27 @@ static void touch_for_write(void *buffer,uint64_t size) {
         *b=*b;
     }
 }
+static int64_t read_overlay(File *f,void *buffer,uint64_t size,int64_t offset,int advance) {
+    pthread_mutex_lock(&lock);
+    if (!f->overlay.bytes) { pthread_mutex_unlock(&lock); return -EBADF; }
+    if (advance) offset=host_lseek(f->host,0,SEEK_CUR);
+    int64_t n=0;
+    if (offset<0) n=-EINVAL;
+    else if ((uint64_t)offset<f->overlay.size) {
+        size_t left=f->overlay.size-offset;
+        n=size<left ? (size_t)size : left;
+        if (n) memcpy(buffer,f->overlay.bytes+offset,n);
+        if (advance && host_lseek(f->host,offset+n,SEEK_SET)<0) n=-errno;
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     touch_for_write(buffer,size);
+    File *f=get(fd);
+    if (f && f->overlay.bytes) return read_overlay(f,buffer,size,0,1);
     ssize_t n=host_read(h,buffer,size);
     const int e=errno;
     if (file_trace_level()>=2) trace_read(fd,-1,size,n<0 ? -e : n);
@@ -400,6 +420,8 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     touch_for_write(buffer,size);
+    File *f=get(fd);
+    if (f && f->overlay.bytes) return read_overlay(f,buffer,size,offset,0);
     ssize_t n=pread(h,buffer,size,offset);
     const int e=errno;
     if (file_trace_level()>=2) trace_read(fd,offset,size,n<0 ? -e : n);
@@ -430,6 +452,11 @@ static int64_t do_lseek(int fd,int64_t offset,int whence) {
         if (whence==0 && offset>=0) { f->position=(size_t)offset; return offset; }
         return -EINVAL;
     }
+    if (f->overlay.bytes && whence==SEEK_END) {
+        if (offset>INT64_MAX-(int64_t)f->overlay.size) return -EINVAL;
+        offset+=(int64_t)f->overlay.size;
+        whence=SEEK_SET;
+    }
     int64_t r=host_lseek(f->host,offset,whence);
     return r<0 ? -errno : r;
 }
@@ -449,6 +476,8 @@ static int64_t do_fstat(int fd,GuestStat *out) {
 #endif
     if (!out) return -EFAULT;
     if (host_fstat(h,&s)) return -errno;
+    File *f=get(fd);
+    if (f && f->overlay.bytes) s.st_size=f->overlay.size;
     convert_stat(&s,out); return 0;
 }
 static int64_t do_stat(const char *guest,GuestStat *out) {
@@ -457,6 +486,8 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
     if (e) return -e;
     if (!out) return -EFAULT;
     if (host_stat(path,&s)) return -errno;
+    size_t size=game_path(guest) ? invader_size(guest) : 0;
+    if (size) s.st_size=size;
     convert_stat(&s,out); return 0;
 }
 static int64_t do_getdents(int fd,char *buffer,uint64_t size,int64_t *basep) {

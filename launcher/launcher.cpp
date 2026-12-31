@@ -963,6 +963,9 @@ private:
                   kVirtualOnlineGhostsKey, true, "Off", "On");
         ui.Toggle("Bloodstains", "Populate areas with bloodstains and red death-replay phantoms.",
                   kVirtualOnlineBloodstainsKey, true, "Off", "On");
+        ui.Choice("Virtual Invaders", "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
+                  "Enter the selected zone to trigger it. Can affect normal progression. Off keeps stock encounters.",
+                  kInvaderChanceKey, "0", {{"0", "Off"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 5);
 #ifndef __ANDROID__
         ui.Toggle("Frame rate in title", kShowFpsTitleHelp, kShowFpsTitleKey, false, "Off", "On");
         ui.Toggle("Render resolution in title", kShowResolutionTitleHelp, kShowResolutionTitleKey, false, "Off", "On");

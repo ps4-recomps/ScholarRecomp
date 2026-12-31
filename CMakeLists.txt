@@ -71,6 +71,7 @@ set(DCP_RUNTIME_SOURCES
     src/runtime_vonline.c
     src/vonline_crypto.c
     src/vonline_ghosts.c
+    src/vonline_invaders.cpp
     src/vonline_messages.c
     src/vonline_server.c
     src/runtime_thread.c
@@ -124,6 +125,12 @@ if (DCP_FFMPEG_FOUND)
     target_compile_definitions(ds2-loader PRIVATE DCP_AVPLAYER_FFMPEG=1)
     target_link_libraries(ds2-loader PRIVATE PkgConfig::DCP_FFMPEG)
 endif()
+
+# Optional read-only audit against a local prepared CUSA01589 1.02 directory.
+add_executable(ds2-invader-tests EXCLUDE_FROM_ALL tests/invader_tests.cpp src/vonline_invaders.cpp)
+target_include_directories(ds2-invader-tests PRIVATE src)
+target_compile_features(ds2-invader-tests PRIVATE cxx_std_20)
+target_link_libraries(ds2-invader-tests PRIVATE ZLIB::ZLIB Threads::Threads)
 
 # Focused tests of the text dialog and the system font set through the import resolver (tools/test.ps1,
 # tools/build.sh --test); not part of the default build.

@@ -287,6 +287,7 @@ trg_cxx_sources=(
     third_party/trg-launcher/src/launcher.cpp third_party/trg-launcher/src/headers.cpp
 )
 launcher_cxx_sources=(
+    src/vonline_invaders.cpp
     gpu/third_party/imgui/backends/imgui_impl_sdl3.cpp
     gpu/third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp
     launcher/aot_builder.cpp launcher/boot_image.cpp launcher/controllers.cpp launcher/crypto_openssl.cpp

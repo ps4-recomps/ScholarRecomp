@@ -140,6 +140,7 @@ $TrgCxxSources = @(
 )
 
 $LauncherCxxSources = @(
+    "src\vonline_invaders.cpp",
     "gpu\third_party\imgui\backends\imgui_impl_sdl3.cpp",
     "gpu\third_party\imgui\backends\imgui_impl_sdlrenderer3.cpp",
     "launcher\aot_builder.cpp",

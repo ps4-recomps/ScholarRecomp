@@ -22,6 +22,7 @@
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
 #include "dcp_launcher.h"
+#include "vonline_invaders.h"
 #endif
 
 #include "aot_bundle.h"
@@ -504,6 +505,7 @@ int main(int argc, char **argv) {
 #ifdef DCP_ANDROID_APK
         runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir ? user_dir : ".");
         runtime_vonline_patch_image(g_image, size);
+        if (runtime_vonline_enabled()) invader_configure(app0, dcp_invader_chance(settings_file));
 #endif
         uint64_t sdk = 0;
         if (procparam) memcpy(&sdk, g_image + procparam + 16, 8);

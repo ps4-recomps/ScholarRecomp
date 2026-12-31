@@ -43,6 +43,7 @@ inline constexpr char kVirtualOnlineKey[] = "virtual_online";
 inline constexpr char kVirtualOnlineMessagesKey[] = "virtual_online_messages";
 inline constexpr char kVirtualOnlineGhostsKey[] = "virtual_online_ghosts";
 inline constexpr char kVirtualOnlineBloodstainsKey[] = "virtual_online_bloodstains";
+inline constexpr char kInvaderChanceKey[] = "virtual_invaders_percent";
 inline constexpr char kLauncherXKey[] = "launcher_x";
 inline constexpr char kLauncherYKey[] = "launcher_y";
 inline constexpr char kLauncherWidthKey[] = "launcher_width";

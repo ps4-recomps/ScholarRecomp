@@ -51,6 +51,7 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kVirtualOnlineMessagesKey, "1"},
     {kVirtualOnlineGhostsKey, "1"},
     {kVirtualOnlineBloodstainsKey, "1"},
+    {kInvaderChanceKey, "0"},
     {kLauncherXKey, ""},
     {kLauncherYKey, ""},
     {kLauncherWidthKey, ""},
@@ -83,6 +84,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     const auto one_of = [&](std::initializer_list<std::string_view> values) {
         return std::find(values.begin(), values.end(), value) != values.end();
     };
+    if (key == kInvaderChanceKey) return one_of({"0", "25", "50", "75", "100"});
     if (key == kDisplayModeKey) {
         return one_of({"windowed", "borderless"});
     }
@@ -246,4 +248,11 @@ extern "C" int dcp_virtual_online(const char* settings_file) {
     using namespace dcp;
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
     return settings.GetBool(kVirtualOnlineKey, true) ? 1 : 0;
+}
+
+extern "C" int dcp_invader_chance(const char* settings_file) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const auto value = settings.Get(kInvaderChanceKey, "0");
+    return IsValidSetting(kInvaderChanceKey, value) ? std::atoi(value.c_str()) : 0;
 }

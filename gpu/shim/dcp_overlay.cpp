@@ -357,6 +357,11 @@ void OverlayTab() {
                  "Populate areas with ambient white-phantom player ghosts.");
         CheckRow("Bloodstains", s.virtual_online_bloodstains,
                  "Populate areas with bloodstains and red death-replay phantoms.");
+        static const char* const chances[] = {"Off", "25%", "50%", "75%", "100%"};
+        static const int percentages[] = {0, 25, 50, 75, 100};
+        ChoiceRow("Virtual Invaders", s.virtual_invaders_percent, chances, percentages, 5,
+                  "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
+                  "Can affect normal progression. Off keeps stock encounters. Restart to apply.");
         ImGui::EndTable();
     }
     ImGui::SeparatorText("About");

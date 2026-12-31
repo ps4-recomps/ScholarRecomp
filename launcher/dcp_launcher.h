@@ -60,6 +60,7 @@ int dcp_text_language(const char *settings_file);
 
 /* 1 when virtual_online is enabled in the settings file (default 1), 0 for strict offline mode. */
 int dcp_virtual_online(const char *settings_file);
+int dcp_invader_chance(const char *settings_file);
 
 /* Controller bindings (launcher/controllers.h): the controller of each player, "<key> <name>", "" when none is set. */
 #define DCP_CONTROLLER_VALUE_SIZE 192

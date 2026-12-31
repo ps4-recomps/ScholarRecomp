@@ -1,4 +1,4 @@
-// Windows-only additions to the in-memory event and PARAM overlays.
+// Cross-platform additions to the in-memory event and PARAM overlays for Virtual Summon Signs.
 // Object coordinates come from the player's MSBs, never a bundled map dump.
 struct SignSite {
     unsigned instance;
@@ -95,19 +95,42 @@ unsigned add_sign_row(Bytes& b, unsigned id, const Bytes& payload) {
     return end + 24;
 }
 
+// Four progression tiers (15 unique personas per tier = 60 total) so summon sign
+// allies scale cleanly to early, mid, late, and DLC areas without inflating regulation.
+constexpr unsigned sign_tiers = 4;
+constexpr unsigned sign_per_tier = count / sign_tiers;
+static_assert(sign_tiers * sign_per_tier == count);
+
+unsigned map_sign_tier(std::string_view map_code) {
+    if (map_code == "50_35" || map_code == "50_36" || map_code == "50_37") return 3; // DLC
+    if (map_code == "10_15" || map_code == "20_10" || map_code == "20_11" ||
+        map_code == "20_21" || map_code == "20_24") return 2; // Late game
+    if (map_code == "10_14" || map_code == "10_17" || map_code == "10_19" ||
+        map_code == "10_27" || map_code == "10_32") return 1; // Mid game
+    return 0; // Early game (10_10, 10_16, 10_18, 10_23, 10_25, 10_31)
+}
+
+constexpr float sign_tier_hp_scale[sign_tiers] = {0.78f, 1.15f, 1.75f, 2.15f};
+
+struct SignMapRows {
+    unsigned tier = 0;
+    std::vector<unsigned> offsets;
+};
+
 struct SignDeck {
     std::mt19937 rng;
     unsigned first = 0;
-    std::map<std::string, std::vector<unsigned>, std::less<>> rows;
+    std::map<std::string, SignMapRows, std::less<>> rows;
     void shuffle(std::string_view path, Bytes& registration) {
         auto it = rows.find(path);
         if (it == rows.end()) return;
-        std::array<unsigned, count> choices{};
-        for (unsigned i = 0; i < count; ++i)
-            choices[i] = first + i;
+        const unsigned base = first + it->second.tier * sign_per_tier;
+        std::array<unsigned, sign_per_tier> choices{};
+        for (unsigned i = 0; i < sign_per_tier; ++i)
+            choices[i] = base + i;
         std::shuffle(choices.begin(), choices.end(), rng);
         unsigned i = 0;
-        for (auto p : it->second) {
+        for (auto p : it->second.offsets) {
             if (get(registration, p) == choices[i]) std::swap(choices[i], choices.back());
             put(registration, p, choices[i++]);
         }
@@ -135,12 +158,17 @@ struct SignBuilder {
         generator = copy("param/generatorparam_m10_16_00_00.param", areas[2].generator_crc, 547, 160);
         registration = copy("param/generatorregistparam_m10_16_00_00.param", areas[2].registration_crc,
                             get(generator, 8), 16);
+        // Use SotFS's upgraded all-archetype co-op human AI (handles spells, bows, shields, and melee).
+        put(registration, 4, 810024u);
+        put(registration, 8, 810004u);
     }
 
-    template <class S> unsigned add(S& session, const std::string& name) {
+    template <class S> unsigned add(S& session, const std::string& map_code) {
+        const std::string name = "m" + map_code + "_00_00";
         auto sites = sign_sites(session.game, name, fires, doors, mode);
         if (sites.empty()) return 0;
-        require(sites.size() < 32);
+        require(sites.size() <= sign_per_tier - 1);
+        const unsigned tier = map_sign_tier(map_code);
         const auto suffix = "_" + name + ".param";
         auto file = [&](const std::string& path) -> Bytes& {
             auto [it, inserted] = session.fixed.try_emplace(path);
@@ -186,12 +214,15 @@ struct SignBuilder {
             put(loc, l + 8, site.z);
             put(loc, l + 16, site.yaw);
             auto r = add_sign_row(reg, rid, registration);
-            put(reg, r, deck.first + i);
+            put(reg, r, deck.first + tier * sign_per_tier + i);
             registrations.push_back(rid);
             steps[0].commands.push_back({131741, {id}});
         }
+        auto& entry = deck.rows[path];
+        entry.tier = tier;
+        entry.offsets.clear();
         for (auto rid : registrations)
-            deck.rows[path].push_back(param_row(reg, rid));
+            entry.offsets.push_back(param_row(reg, rid));
         // An independent top-level group is not scheduled by the map.
         // Chain once through a helper, then resume the original transition.
         constexpr unsigned helper_id = 2147482999;
@@ -207,9 +238,9 @@ struct SignBuilder {
         auto first = SentinelEvent(event).install(startup(), steps, helper_id);
         put(event, startup(), first);
         if (invasion) {
-            invasion->row += 24 * sites.size();
+            invasion->row = param_row(reg, invader_reg);
             if (session.summon) {
-                invasion->blue_row += 24 * sites.size();
+                invasion->blue_row = param_row(reg, blue_reg);
                 const auto helper = sentinel_maps[invasion - session.maps.data()].helper;
                 auto& e = invasion->event;
                 invasion->branch = e.condition(e.state(helper, 1));

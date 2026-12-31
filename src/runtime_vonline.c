@@ -1151,13 +1151,17 @@ static ABI int32_t vo_np_webapi_create_req(int32_t user_ctx, const char *api_gro
     printf("VOnline: sceNpWebApiCreateRequest(group='%s', path='%s')\n",
            api_group ? api_group : "", path ? path : "");
     if (req_id) *req_id = 1;
+    pthread_mutex_lock(&net_lock);
     webapi_read_pos = 0;
+    pthread_mutex_unlock(&net_lock);
     return 0;
 }
 static ABI int32_t vo_np_webapi_send_req(int64_t req_id, const void *data, size_t data_size) {
     (void)req_id; (void)data; (void)data_size;
     printf("VOnline: sceNpWebApiSendRequest(req=%lld, size=%zu)\n", (long long)req_id, data_size);
+    pthread_mutex_lock(&net_lock);
     webapi_read_pos = 0;
+    pthread_mutex_unlock(&net_lock);
     return 0;
 }
 static ABI int32_t vo_np_webapi_status(int64_t req_id, int32_t *status) {
@@ -1169,11 +1173,17 @@ static ABI int32_t vo_np_webapi_status(int64_t req_id, int32_t *status) {
 static ABI int32_t vo_np_webapi_read(int64_t req_id, void *buf, size_t size) {
     (void)req_id;
     size_t total = sizeof(webapi_blocklist_json) - 1;
-    if (webapi_read_pos >= total || !buf || size == 0) return 0;
+    if (!buf || size == 0) return 0;
+    pthread_mutex_lock(&net_lock);
+    if (webapi_read_pos >= total) {
+        pthread_mutex_unlock(&net_lock);
+        return 0;
+    }
     size_t n = total - webapi_read_pos;
     if (n > size) n = size;
     memcpy(buf, webapi_blocklist_json + webapi_read_pos, n);
     webapi_read_pos += n;
+    pthread_mutex_unlock(&net_lock);
     printf("VOnline: sceNpWebApiReadData -> %zu bytes\n", n);
     return (int32_t)n;
 }

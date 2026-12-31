@@ -1018,12 +1018,11 @@ int main(int argc, char **argv) {
 #endif
     if (known_build) {
         int mode = 0, chance = 0, signs = 0, gold = 0;
-#ifdef _WIN32
-        mode = dcp_sentinel_mode(settings_file, &chance);
         const char *test = getenv("DCP_BASTILLE_SPIKE");
-        if (runtime_vonline_enabled() && !(test && !strcmp(test, "1")))
+        if (runtime_vonline_enabled() && !(test && !strcmp(test, "1"))) {
+            mode = dcp_sentinel_mode(settings_file, &chance);
             signs = dcp_sign_mode(settings_file, &gold);
-#endif
+        }
         code_used+=runtime_ds2_hooks(image,size,entry,code+code_used,code_room-code_used,
                                     mode, chance, app0, signs, gold);
     }

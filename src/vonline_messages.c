@@ -45,6 +45,7 @@ static const char *const kFakeAuthors[] = {
 
 static uint16_t g_curated_bonus[CURATED_COUNT];
 static PlayerMsg g_player_msgs[MAX_PLAYER_MSGS];
+static time_t g_player_last_appraisal[MAX_PLAYER_MSGS];
 static size_t g_player_count = 0;
 static uint32_t g_next_player_id = 1000;
 static char g_db_path[4200];
@@ -83,21 +84,25 @@ static void save_player_db(void) {
     if (!g_db_path[0]) return;
     FILE *f = fopen(g_db_path, "wb");
     if (!f) return;
-    uint32_t hdr[2] = {0x314D4F56u, (uint32_t)g_player_count}; /* "VOM1" */
-    fwrite(hdr, sizeof(uint32_t), 2, f);
+    /* VOM2: header [magic, player_count, curated_count], player msgs, curated rating deltas. */
+    uint32_t hdr[3] = {0x324D4F56u, (uint32_t)g_player_count, (uint32_t)CURATED_COUNT}; /* "VOM2" */
+    fwrite(hdr, sizeof(uint32_t), 3, f);
     if (g_player_count > 0) fwrite(g_player_msgs, sizeof(PlayerMsg), g_player_count, f);
+    fwrite(g_curated_bonus, sizeof(uint16_t), CURATED_COUNT, f);
     fclose(f);
 }
 
 void vonline_messages_init(const char *user_dir) {
     memset(g_curated_bonus, 0, sizeof(g_curated_bonus));
+    memset(g_player_last_appraisal, 0, sizeof(g_player_last_appraisal));
     g_player_count = 0;
     g_next_player_id = 1000;
     g_last_area = 0;
 
+    time_t now = time(NULL);
     uint64_t r = 0;
     vonline_rand_bytes((uint8_t *)&r, sizeof(r));
-    g_session_salt = r ^ (uint64_t)time(NULL);
+    g_session_salt = r ^ (uint64_t)now;
     g_visit_seed = splitmix64(g_session_salt);
 
     g_db_path[0] = '\0';
@@ -105,13 +110,25 @@ void vonline_messages_init(const char *user_dir) {
         snprintf(g_db_path, sizeof(g_db_path), "%s/vonline_messages.bin", user_dir);
         FILE *f = fopen(g_db_path, "rb");
         if (f) {
-            uint32_t hdr[2] = {0, 0};
-            if (fread(hdr, sizeof(uint32_t), 2, f) == 2 && hdr[0] == 0x314D4F56u) {
+            uint32_t hdr[3] = {0, 0, 0};
+            if (fread(hdr, sizeof(uint32_t), 2, f) == 2 &&
+                (hdr[0] == 0x314D4F56u || hdr[0] == 0x324D4F56u)) {
+                uint32_t curated_n = 0;
+                if (hdr[0] == 0x324D4F56u && fread(&curated_n, sizeof(uint32_t), 1, f) != 1) {
+                    curated_n = 0;
+                }
                 size_t n = hdr[1] < MAX_PLAYER_MSGS ? hdr[1] : MAX_PLAYER_MSGS;
                 g_player_count = fread(g_player_msgs, sizeof(PlayerMsg), n, f);
                 for (size_t i = 0; i < g_player_count; ++i) {
                     if (g_player_msgs[i].msg_id >= g_next_player_id)
                         g_next_player_id = g_player_msgs[i].msg_id + 1;
+                    g_player_last_appraisal[i] = now;
+                }
+                if (hdr[0] == 0x324D4F56u && curated_n > 0) {
+                    size_t cn = curated_n < CURATED_COUNT ? curated_n : CURATED_COUNT;
+                    if (fread(g_curated_bonus, sizeof(uint16_t), cn, f) != cn) {
+                        memset(g_curated_bonus, 0, sizeof(g_curated_bonus));
+                    }
                 }
             }
             fclose(f);
@@ -150,13 +167,31 @@ static int cmp_scored(const void *a, const void *b) {
 }
 
 size_t vonline_messages_query(uint32_t area_id, const uint32_t *cells, size_t cell_count,
-                              VOnlineOutMsg *out, size_t max_out) {
+                              uint32_t viewer_char_id, VOnlineOutMsg *out, size_t max_out) {
     if (!out || max_out == 0) return 0;
     vonline_messages_on_area(area_id);
 
     size_t n_out = 0;
 
-    /* Collect all curated candidates in this area (and matching cells, if provided). */
+    /* 1. Include player-written messages from other characters/playthroughs first (up to 6). */
+    size_t player_cap = max_out < 6 ? max_out : 6;
+    for (size_t i = 0; i < g_player_count && n_out < player_cap; ++i) {
+        const PlayerMsg *pm = &g_player_msgs[i];
+        if (area_id != 0 && pm->area_id != area_id) continue;
+        if (!cell_in_list(pm->cell_id, cells, cell_count)) continue;
+        if (viewer_char_id != 0 && pm->char_id == viewer_char_id) continue;
+        VOnlineOutMsg *dst = &out[n_out++];
+        /* Use a non-1 synthetic player_id so DS2 never discards cross-character local messages. */
+        dst->player_id = 100u + (uint32_t)(i % 64u);
+        dst->char_id   = pm->char_id ? pm->char_id : 1u;
+        dst->msg_id    = pm->msg_id;
+        dst->good      = pm->good;
+        dst->cell_id   = pm->cell_id;
+        memcpy(dst->blob, pm->blob, 28);
+        dst->author    = kFakeAuthors[(pm->msg_id) % AUTHOR_COUNT];
+    }
+
+    /* 2. Collect curated candidates in this area (and matching cells, if provided). */
     ScoredIdx cands[256];
     size_t n_cands = 0;
     for (size_t i = 0; i < CURATED_COUNT && n_cands < 256; ++i) {
@@ -173,10 +208,11 @@ size_t vonline_messages_query(uint32_t area_id, const uint32_t *cells, size_t ce
         qsort(cands, n_cands, sizeof(ScoredIdx), cmp_scored);
     }
 
-    /* Show ~50% of the area's pool (at least 4 if available, capped at max_out) so revisits feel fresh! */
+    /* Show ~50% of the area's pool (at least 4 if available, capped at remaining room) so revisits feel fresh! */
+    size_t room = max_out - n_out;
     size_t target = (n_cands + 1) / 2;
     if (target < 4 && n_cands >= 4) target = 4;
-    if (target > max_out) target = max_out;
+    if (target > room) target = room;
     if (target > n_cands) target = n_cands;
 
     for (size_t k = 0; k < target && n_out < max_out; ++k) {
@@ -199,7 +235,8 @@ uint32_t vonline_messages_create(uint32_t area_id, uint32_t cell_id, uint32_t ch
                                  const uint8_t *blob, size_t blob_len) {
     uint32_t id = g_next_player_id++;
     if (g_player_count < MAX_PLAYER_MSGS && blob && blob_len > 0) {
-        PlayerMsg *pm = &g_player_msgs[g_player_count++];
+        size_t slot = g_player_count++;
+        PlayerMsg *pm = &g_player_msgs[slot];
         memset(pm, 0, sizeof(*pm));
         pm->area_id = area_id;
         pm->cell_id = cell_id;
@@ -207,6 +244,7 @@ uint32_t vonline_messages_create(uint32_t area_id, uint32_t cell_id, uint32_t ch
         pm->char_id = char_id;
         pm->good    = 0;
         memcpy(pm->blob, blob, blob_len < 28 ? blob_len : 28);
+        g_player_last_appraisal[slot] = time(NULL);
         save_player_db();
     }
     return id;
@@ -217,6 +255,8 @@ void vonline_messages_remove(uint32_t msg_id) {
         if (g_player_msgs[i].msg_id == msg_id) {
             memmove(&g_player_msgs[i], &g_player_msgs[i + 1],
                     (g_player_count - i - 1) * sizeof(PlayerMsg));
+            memmove(&g_player_last_appraisal[i], &g_player_last_appraisal[i + 1],
+                    (g_player_count - i - 1) * sizeof(time_t));
             --g_player_count;
             save_player_db();
             return;
@@ -228,6 +268,7 @@ uint32_t vonline_messages_evaluate(uint32_t msg_id) {
     if (msg_id >= CURATED_ID_BASE && msg_id < CURATED_ID_BASE + CURATED_COUNT) {
         size_t idx = msg_id - CURATED_ID_BASE;
         ++g_curated_bonus[idx];
+        save_player_db();
         return (uint32_t)kVOnlineCuratedMessages[idx].rating + (uint32_t)g_curated_bonus[idx];
     }
     for (size_t i = 0; i < g_player_count; ++i) {
@@ -246,7 +287,24 @@ uint32_t vonline_messages_get_rating(uint32_t msg_id) {
         return (uint32_t)kVOnlineCuratedMessages[idx].rating + (uint32_t)g_curated_bonus[idx];
     }
     for (size_t i = 0; i < g_player_count; ++i) {
-        if (g_player_msgs[i].msg_id == msg_id) return g_player_msgs[i].good;
+        if (g_player_msgs[i].msg_id == msg_id) {
+            /* Simulated organic message appraisals: DS2 polls 0x03B0 for the player's own
+             * placed messages and triggers an appraisal toast + HP heal when the count rises. */
+            time_t now = time(NULL);
+            if (g_player_last_appraisal[i] == 0) g_player_last_appraisal[i] = now;
+            if (now - g_player_last_appraisal[i] >= 120) {
+                uint64_t r = 0;
+                vonline_rand_bytes((uint8_t *)&r, sizeof(r));
+                g_player_last_appraisal[i] = now;
+                if ((r % 100u) < 35u && g_player_msgs[i].good < 9999u) {
+                    ++g_player_msgs[i].good;
+                    save_player_db();
+                    printf("VOnline: simulated appraisal on player message %u (rating=%u)\n",
+                           msg_id, g_player_msgs[i].good);
+                }
+            }
+            return g_player_msgs[i].good;
+        }
     }
     return 0;
 }

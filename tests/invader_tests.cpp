@@ -1,8 +1,10 @@
 // Run with the path to the owner's prepared CUSA01589 1.02 directory.
 // This test only reads the local files, and does not execute guest code.
 #include "vonline_invaders.h"
+#include "vonline_fashion.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,14 +41,44 @@ static unsigned get(const Bytes& b, size_t p) {
     return v;
 }
 
-static void check_roster(unsigned total = 60) {
+static float get_f32(const Bytes& b, size_t p) {
+    float v;
+    CHECK(p + 4 <= b.size());
+    std::memcpy(&v, b.data() + p, sizeof(v));
+    return v;
+}
+
+static unsigned row_at(const Bytes& data, unsigned id, unsigned base = 0) {
+    for (unsigned i = 0; i < (get(data, base + 8) >> 16); ++i)
+        if (get(data, base + 64 + 24 * i) == id) return base + get(data, base + 72 + 24 * i);
+    return 0;
+}
+
+static void check_roster(unsigned total = 60, bool blue_enabled = false) {
     const auto dcx = read_file("regulation.bnd.dcx");
     CHECK(dcx.size() == invader_size("/app0/regulation.bnd.dcx"));
     uLongf raw = __builtin_bswap32(get(dcx, 28));
     Bytes data(raw);
     CHECK(uncompress(data.data(), &raw, dcx.data() + 76, dcx.size() - 76) == Z_OK);
     CHECK(raw == data.size());
+
+    // Verify native Gold Heir of the Sun (row 3) is ALWAYS untouched (color 7, 4000s),
+    // and unused co-op role 4 gets Blue Sentinel tint (color 3, 4000s) when sentinels are enabled.
+    const unsigned phantom_tbl = get(data, 64 + 35 * 24 + 16);
+    const unsigned row3 = row_at(data, 3, phantom_tbl);
+    const unsigned row4 = row_at(data, 4, phantom_tbl);
+    CHECK(row3 && get(data, row3) == 7 && std::fabs(get_f32(data, row3 + 36) - 4000.0f) < 0.01f);
+    CHECK(row4);
+    if (blue_enabled) {
+        CHECK(get(data, row4) == 3);
+        CHECK(std::fabs(get_f32(data, row4 + 36) - 4000.0f) < 0.01f);
+    } else {
+        CHECK(get(data, row4) == 6);
+        CHECK(std::fabs(get_f32(data, row4 + 36) - 500.0f) < 0.01f);
+    }
+
     std::set<std::array<unsigned, 6>> equipment;
+    unsigned caster_rows = 0, bow_rows = 0;
     for (unsigned index : {85u, 164u}) {
         unsigned bnd = 64 + index * 24;
         unsigned param = get(data, bnd + 16);
@@ -63,10 +95,20 @@ static void check_roster(unsigned total = 60) {
                 if (j % 60 == 0) equipment.clear();
                 equipment.insert({get(data, row + 108), get(data, row + 120), get(data, row + 132),
                                   get(data, row + 136), get(data, row + 140), get(data, row + 144)});
+                // Verify archetype spell/ammo/ring population
+                if (get(data, row + 68) != 0) {
+                    CHECK(get(data, row + 148) == 40330002u); // Clear Bluestone Ring+2
+                    ++caster_rows;
+                }
+                if (get(data, row + 164) != 0) {
+                    CHECK(get(data, row + 164) == 190100130u);
+                    ++bow_rows;
+                }
             }
         }
     }
     CHECK(equipment.size() == 60);
+    CHECK(caster_rows > 0 && bow_rows > 0);
 
     std::set<std::string> english;
     for (auto locale : {"english", "chinese", "french", "germany", "italian", "japanese", "korean",
@@ -94,29 +136,48 @@ static void check_roster(unsigned total = 60) {
     CHECK(english.size() == total);
 }
 
-#ifdef _WIN32
-static unsigned row_at(const Bytes& data, unsigned id) {
-    for (unsigned i = 0; i < get(data, 8) >> 16; ++i)
-        if (get(data, 64 + 24 * i) == id) return get(data, 72 + 24 * i);
-    return 0;
-}
-
 static void check_signs(const char* game, int mode, int gold, bool combined) {
     invader_configure(game, combined ? 100 : 0);
     if (combined) CHECK(invader_prepare_sentinel(1, 100));
     CHECK(invader_prepare_signs(game, mode, gold));
-    check_roster(combined ? 180 : 120);
+    // Signs-only mode allocates 60 rows (no wasted invader rows); combined allocates 180.
+    check_roster(combined ? 180 : 60, combined);
+
+    // Check tier HP scaling on sign personas: Tier 0 (early) < Tier 1 (mid) < Tier 2 (late) < Tier 3 (DLC).
+    {
+        const auto dcx = read_file("regulation.bnd.dcx");
+        uLongf raw = __builtin_bswap32(get(dcx, 28));
+        Bytes data(raw);
+        CHECK(uncompress(data.data(), &raw, dcx.data() + 76, dcx.size() - 76) == Z_OK);
+        const unsigned enemy_tbl = get(data, 64 + 85 * 24 + 16);
+        const unsigned first_sign = combined ? 900120u : 900000u;
+        const unsigned hp0 = get(data, row_at(data, first_sign + 0, enemy_tbl) + 40);
+        const unsigned hp1 = get(data, row_at(data, first_sign + 15, enemy_tbl) + 40);
+        const unsigned hp2 = get(data, row_at(data, first_sign + 30, enemy_tbl) + 40);
+        const unsigned hp3 = get(data, row_at(data, first_sign + 45, enemy_tbl) + 40);
+        CHECK(hp0 < hp1 && hp1 < hp2 && hp2 < hp3);
+        if (combined) {
+            // Check Sentinel per-map scaling: Forest (900060) < Dragon Aerie (900104) < DLC3 (900116)
+            const unsigned shp0 = get(data, row_at(data, 900060u, enemy_tbl) + 40);
+            const unsigned shp_late = get(data, row_at(data, 900104u, enemy_tbl) + 40);
+            const unsigned shp_dlc = get(data, row_at(data, 900116u, enemy_tbl) + 40);
+            CHECK(shp0 < shp_late && shp_late < shp_dlc);
+        }
+    }
+
     struct SiteCount {
         const char* name;
-        unsigned fires, gates;
+        unsigned fires, gates, tier;
     };
-    const SiteCount sites[] = {{"10_10", 4, 3}, {"10_14", 3, 2}, {"10_15", 2, 1}, {"10_16", 7, 3},
-                               {"10_17", 5, 2}, {"10_18", 1, 1}, {"10_19", 4, 2}, {"10_23", 4, 2},
-                               {"10_25", 4, 1}, {"10_27", 2, 1}, {"10_31", 3, 3}, {"10_32", 2, 1},
-                               {"20_10", 0, 1}, {"20_11", 4, 1}, {"20_21", 4, 3}, {"20_24", 2, 2},
-                               {"50_35", 7, 3}, {"50_36", 6, 3}, {"50_37", 6, 3}};
+    const SiteCount sites[] = {
+        {"10_10", 4, 3, 0}, {"10_14", 3, 2, 1}, {"10_15", 2, 1, 2}, {"10_16", 7, 3, 0},
+        {"10_17", 5, 2, 1}, {"10_18", 1, 1, 0}, {"10_19", 4, 2, 1}, {"10_23", 4, 2, 0},
+        {"10_25", 4, 1, 0}, {"10_27", 2, 1, 1}, {"10_31", 3, 3, 0}, {"10_32", 2, 1, 1},
+        {"20_10", 0, 1, 2}, {"20_11", 4, 1, 2}, {"20_21", 4, 3, 2}, {"20_24", 2, 2, 2},
+        {"50_35", 7, 3, 3}, {"50_36", 6, 3, 3}, {"50_37", 6, 3, 3},
+    };
     unsigned yellows = 0, total = 0;
-    for (auto [map, fires, gates] : sites) {
+    for (auto [map, fires, gates, tier] : sites) {
         unsigned n = ((mode & 1) ? fires : 0) + ((mode & 2) ? gates : 0);
         const auto suffix = std::string("_m") + map + "_00_00";
         auto verify = [&](const char* type, unsigned stride) {
@@ -156,6 +217,7 @@ static void check_signs(const char* game, int mode, int gold, bool combined) {
         CHECK(get(script, resume) + 108 >= start && get(script, resume) + 108 < start + 72 * get(script, 196));
         CHECK(get(script, state + 32) == n);
         std::set<unsigned> unique;
+        const unsigned tier_base = (combined ? 900120u : 900000u) + tier * 15u;
         for (unsigned i = 0; i < n; ++i) {
             auto p = row_at(gen, 9800 + i);
             CHECK(p && gen.at(p + 132) == 1 && row_at(loc, 9800 + i));
@@ -168,18 +230,18 @@ static void check_signs(const char* game, int mode, int gold, bool combined) {
                   get(script, 109 + get(script, 108 + get(script, cmd + 8))) == 9800 + i);
             auto r = row_at(reg, id);
             auto persona = get(reg, r);
-            unsigned first = combined ? 900120 : 900060;
-            CHECK(r && persona >= first && persona < first + 60 && get(next, r) != persona);
+            CHECK(r && persona >= tier_base && persona < tier_base + 15u && get(next, r) != persona);
             CHECK(unique.insert(persona).second);
         }
         if (combined && row_at(gen, 9999)) {
+            CHECK(get(gen, row_at(gen, 9998) + 8) == 99999998);
             CHECK(get(gen, row_at(gen, 9999) + 8) == 99999999);
+            CHECK(get(reg, row_at(reg, 99999998)) >= 900000 && get(reg, row_at(reg, 99999998)) < 900060);
             CHECK(get(reg, row_at(reg, 99999999)) >= 900060 && get(reg, row_at(reg, 99999999)) < 900120);
         }
     }
     CHECK(gold == 0 ? yellows == 0 : gold == 100 ? yellows == total : yellows > 0 && yellows < total);
 }
-#endif
 
 extern "C" int check_sentinel_slots(void);
 
@@ -190,7 +252,7 @@ int main(int argc, char** argv) {
     CHECK(!invader_size("regulation.bnd.dcx"));
     CHECK(!invader_open("/app0/ezstate/event_m10_16_00_00.esd").bytes);
     invader_configure(argv[1], 100);
-    check_roster();
+    check_roster(60, false);
     CHECK(!invader_open("/savedata0/regulation.bnd.dcx").bytes);
     CHECK(!invader_open("/app0/ezstate/event_m10_15_00_00.esd").bytes);
     CHECK(!invader_open("/app0/param/generatorregistparam_m10_18_00_00.param").bytes);
@@ -207,26 +269,37 @@ int main(int argc, char** argv) {
     };
     constexpr unsigned generators[] = {923, 926, 932, 935, 941, 944, 947, 950,
                                        956, 965, 968, 971, 974, 977, 980};
+    constexpr unsigned stock_enemies[] = {694000, 694008, 694002, 694004, 694005, 694003, 694006, 695005,
+                                          694007, 695002, 695001, 695003, 695006, 695007, 695008};
     static_assert(std::size(generators) == std::size(maps));
     for (unsigned i = 0; i < std::size(maps); ++i) {
         const auto& m = maps[i];
         auto stem = std::string(m.name) + "_00_00";
         const auto gen = read_file("param/generatorparam_m" + stem + ".param");
-        unsigned row = 0;
-        for (unsigned j = 0; j < (get(gen, 8) >> 16); ++j) {
-            if (get(gen, 64 + 24 * j) == generators[i]) row = get(gen, 72 + 24 * j);
-        }
-        CHECK(row && get(gen, row + 92) == 0);
+        const auto loc = read_file("param/generatorlocation_m" + stem + ".param");
+        // Verify vanilla Forlorn generator retains its stock flag (+92 != 0),
+        // while private generator 9998 points to 99999998 with +92 == 0.
+        unsigned stock_row = row_at(gen, generators[i]);
+        unsigned priv_row = row_at(gen, 9998);
+        CHECK(stock_row && get(gen, stock_row + 92) != 0);
+        CHECK(priv_row && get(gen, priv_row + 8) == 99999998 && get(gen, priv_row + 92) == 0);
+        CHECK(row_at(loc, 9998) != 0);
+
         std::set<unsigned> targets;
         unsigned previous = 0;
         for (int repeat = 0; repeat < 128; ++repeat) {
             auto reg = read_file("/app0/param/generatorregistparam_m" + stem + ".param");
-            unsigned found = 0;
+            // Vanilla Forlorn registration still holds stock_enemies[i] untouched!
+            bool stock_intact = false;
             for (unsigned j = 0; j < (get(reg, 8) >> 16); ++j) {
                 unsigned enemy = get(reg, get(reg, 64 + 24 * j + 8));
-                if (enemy >= 900000 && enemy < 900060) found = enemy;
+                if (enemy == stock_enemies[i]) stock_intact = true;
             }
-            CHECK(found && (found - 900000) / 4 == i && found != previous);
+            CHECK(stock_intact);
+            unsigned priv_reg_off = row_at(reg, 99999998);
+            CHECK(priv_reg_off != 0);
+            unsigned found = get(reg, priv_reg_off);
+            CHECK(found >= 900000 && found < 900060 && (found - 900000) / 4 == i && found != previous);
             previous = found;
             auto event = read_file("/hostapp/ezstate/event_m" + stem + ".esd");
             unsigned target = get(event, m.entry);
@@ -235,14 +308,12 @@ int main(int argc, char** argv) {
         }
         CHECK(targets.size() == m.zones);
     }
-#ifdef _WIN32
-    const char* location = "param/generatorlocation_m10_16_00_00.param";
-    CHECK(!invader_size(location));
+
     CHECK(!invader_prepare_sentinel(0, 100));
     CHECK(!invader_prepare_sentinel(3, 100));
     CHECK(!invader_prepare_sentinel(1, 0));
     CHECK(invader_prepare_sentinel(1, 100));
-    check_roster(120);
+    check_roster(120, true);
     for (unsigned i = 0; i < std::size(maps); ++i) {
         const auto stem = std::string(maps[i].name) + "_00_00";
         auto last = [](const Bytes& b, unsigned id) {
@@ -254,6 +325,7 @@ int main(int argc, char** argv) {
         auto loc = read_file("param/generatorlocation_m" + stem + ".param");
         CHECK(last(loc, 9999) + 32 == get(loc, 0));
         CHECK(get(gen, last(gen, 9999) + 8) == 99999999);
+        CHECK(get(gen, last(gen, 9999) + 92) == 0);
         std::set<unsigned> targets;
         unsigned prev = 0;
         for (int j = 0; j < 80; ++j) {
@@ -268,12 +340,9 @@ int main(int argc, char** argv) {
         }
         CHECK(targets.size() == maps[i].zones);
     }
-#endif
+
     for (unsigned chance : {25, 50, 75}) {
         invader_configure(argv[1], chance);
-#ifdef _WIN32
-        CHECK(!invader_size(location));
-#endif
         unsigned hits = 0;
         for (unsigned n = 0; n < 512; ++n) {
             auto event = read_file("ezstate/event_m10_16_00_00.esd");
@@ -281,7 +350,7 @@ int main(int argc, char** argv) {
         }
         CHECK(std::abs(int(hits * 100 / 512) - int(chance)) < 12);
     }
-#ifdef _WIN32
+
     for (auto chance : {25, 50, 75, 100}) {
         invader_configure(argv[1], 100);
         CHECK(invader_prepare_sentinel(2, chance));
@@ -295,12 +364,12 @@ int main(int argc, char** argv) {
         }
         CHECK(std::abs(int(hits * 100 / 512) - chance) < 10);
     }
+
     check_signs(argv[1], 1, 0, false);
     check_signs(argv[1], 2, 100, false);
     check_signs(argv[1], 3, 50, true);
-    puts("PASS: 70 bonfires, 38 gates, stock signs, color rolls and combined defender overlays");
-#endif
+    puts("PASS: 70 bonfires, 38 gates, stock signs, tier scaling, role 4/3 separation, private gen 9998");
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));
-    puts("PASS: 15 map events, repeat rolls, randomized rosters, localizations, frequency and off mode");
+    puts("PASS: 15 map events, repeat rolls, archetypes, localizations, frequency and off mode");
 }

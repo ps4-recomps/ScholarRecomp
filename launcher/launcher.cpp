@@ -963,21 +963,17 @@ private:
                   kVirtualOnlineGhostsKey, true, "Off", "On");
         ui.Toggle("Bloodstains", "Populate areas with bloodstains and red death-replay phantoms.",
                   kVirtualOnlineBloodstainsKey, true, "Off", "On");
-        ui.Choice("Virtual Invaders", "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
-                  "Enter the selected zone to trigger it. Can affect normal progression. Off keeps stock encounters.",
+        ui.Choice("Virtual Invaders", "Requires Virtual Online. Chance to arm a private red invader per supported map load. "
+                  "Enter the selected zone to trigger it. Leaves stock Forlorn progression untouched. Off disables virtual invaders.",
                   kInvaderChanceKey, "0", {{"0", "Off"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 5);
-#if defined(_WIN32) || defined(__ANDROID__)
-#ifdef _WIN32
         ui.Choice("Virtual Summon Signs", "Adds friendly summon signs in human form. Requires Virtual Online and a restart.",
                   kSignModeKey, "0", {{"0", "Off"}, {"1", "Bonfires"}, {"2", "Boss gates"}, {"3", "Both"}}, 4);
         ui.Choice("Gold phantom chance", "Other virtual signs summon white phantoms. Restart to apply.",
                   kSignGoldKey, "50", {{"0", "0%"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 5);
-#endif
         ui.Choice("Virtual Blue Sentinels", "Requires Virtual Invaders. Summon a defender for any covenant or only while in Way of Blue.",
                   kSentinelModeKey, "0", {{"0", "Off"}, {"1", "Always"}, {"2", "Way of Blue"}}, 3);
         ui.Choice("Sentinel summon chance", "Chance for a defender to assist during an eligible invasion.",
                   kSentinelChanceKey, "100", {{"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 4);
-#endif
 #ifndef __ANDROID__
         ui.Toggle("Frame rate in title", kShowFpsTitleHelp, kShowFpsTitleKey, false, "Off", "On");
         ui.Toggle("Render resolution in title", kShowResolutionTitleHelp, kShowResolutionTitleKey, false, "Off", "On");

@@ -36,15 +36,21 @@
 #include "sentinel_runtime.h"
 #include <zlib.h>
 static int sentinel_enabled;
+static int gold_sign_enabled;
 
 static uint64_t ds2_helper_sentinel(GuestContext *ctx, uint64_t site, uint64_t unused) {
     (void)unused;
-    if (!sentinel_enabled) return 0;
-    if (site == 0x296420) sentinel_update((uint8_t *)ctx->gpr[15]);
-    if (site == 0x4ac0b0) return sentinel_skip_spawn(ctx->gpr[7]);
-    if (site == 0x4ac040 && is_sentinel(ctx->gpr[7])) {
-        ctx->gpr[0] = 3;
-        return 1;
+    if (site == 0x296420 && sentinel_enabled) sentinel_update((uint8_t *)ctx->gpr[15]);
+    if (site == 0x4ac0b0 && sentinel_enabled) return sentinel_skip_spawn(ctx->gpr[7]);
+    if (site == 0x4ac040) {
+        if (gold_sign_enabled && is_gold_sign(ctx->gpr[7])) {
+            ctx->gpr[0] = GOLD_SIGN_ROLE;
+            return 1;
+        }
+        if (sentinel_enabled && is_sentinel(ctx->gpr[7])) {
+            ctx->gpr[0] = SENTINEL_ROLE;
+            return 1;
+        }
     }
     return 0;
 }
@@ -524,15 +530,20 @@ int main(int argc, char **argv) {
         if (runtime_vonline_enabled()) {
             invader_configure(app0, dcp_invader_chance(settings_file));
 #ifdef DCP_AOT_DYNAMIC
-            int chance;
+            int chance = 0, gold = 50;
             int mode = dcp_sentinel_mode(settings_file, &chance);
-            if (mode && size == 40650812 && entry == 0x5dc2a0 &&
+            int signs = dcp_sign_mode(settings_file, &gold);
+            if ((mode || signs) && size == 40650812 && entry == 0x5dc2a0 &&
                 crc32(0, g_image + 0x4ac040, 11) == 0xccdf2c72 &&
                 crc32(0, g_image + 0x4ac0b0, 8) == 0xf7ba9982 &&
-                crc32(0, g_image + 0x296420, 14) == 0xe4c45216 &&
-                invader_prepare_sentinel(mode, chance)) {
-                sentinel_enabled = 1;
-                printf("Sentinels: %s, %d%%\n", mode == 2 ? "Way of Blue" : "Always", chance);
+                crc32(0, g_image + 0x296420, 14) == 0xe4c45216) {
+                if (mode && invader_prepare_sentinel(mode, chance)) {
+                    sentinel_enabled = 1;
+                    printf("Sentinels: %s, %d%%\n", mode == 2 ? "Way of Blue" : "Always", chance);
+                }
+                if (signs && invader_prepare_signs(app0, signs, gold)) {
+                    gold_sign_enabled = 1;
+                }
             }
 #endif
         }

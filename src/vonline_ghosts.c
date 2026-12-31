@@ -331,12 +331,12 @@ typedef struct {
 static GhostRec g_ghosts[MAX_GHOSTS];
 static size_t   g_ghost_count = 0;
 static uint32_t g_next_ghost_id = 100001u;
-static char     g_ghosts_path[512];
+static char     g_ghosts_path[4200];
 
 static StainRec g_stains[MAX_STAINS];
 static size_t   g_stain_count = 0;
 static uint32_t g_next_stain_id = 200001u;
-static char     g_stains_path[512];
+static char     g_stains_path[4200];
 
 static uint64_t g_session_salt = 0x9E3779B97F4A7C15ULL;
 static uint64_t g_rng_state    = 0x9E3779B97F4A7C15ULL;
@@ -504,7 +504,17 @@ size_t vonline_ghosts_query(uint32_t area_id, const uint32_t *cells, size_t n_ce
     if (max_out > 8) max_out = 8;
     size_t written = 0;
 
-    /* 1. Fill up to half of requested slots with procedural Fashion Souls ghosts from area anchors. */
+    /* Collect locally recorded player ghosts matching this area/cells first so we
+     * only reserve a slot when matching recorded ghosts actually exist here. */
+    size_t rec_idxs[MAX_GHOSTS];
+    size_t rec_n = 0;
+    for (size_t i = 0; i < g_ghost_count; ++i) {
+        if (g_ghosts[i].area_id == area_id && cell_matches(g_ghosts[i].cell_id, cells, n_cells)) {
+            rec_idxs[rec_n++] = i;
+        }
+    }
+
+    /* 1. Fill requested slots with procedural Fashion Souls ghosts (leaving 1 slot if matching recorded ghosts exist). */
     VOnlineAnchor anchors[64];
     size_t n_anc = vonline_messages_get_anchors(area_id, cells, n_cells, anchors, 64);
     if (n_anc > 0) {
@@ -513,7 +523,7 @@ size_t vonline_ghosts_query(uint32_t area_id, const uint32_t *cells, size_t n_ce
             size_t j = (size_t)(next_rand() % (i + 1));
             VOnlineAnchor tmp = anchors[i]; anchors[i] = anchors[j]; anchors[j] = tmp;
         }
-        size_t synth_target = (g_ghost_count > 0 && max_out > 1) ? (max_out - 1) : max_out;
+        size_t synth_target = (rec_n > 0 && max_out > 1) ? (max_out - 1) : max_out;
         if (synth_target > n_anc) synth_target = n_anc;
         for (size_t i = 0; i < synth_target && written < max_out; ++i) {
             uint64_t seed = splitmix64(g_session_salt ^ ((uint64_t)anchors[i].index << 16) ^ next_rand());
@@ -527,21 +537,14 @@ size_t vonline_ghosts_query(uint32_t area_id, const uint32_t *cells, size_t n_ce
         }
     }
 
-    /* 2. Fill remaining slots with locally recorded player ghosts. */
-    if (written < max_out && g_ghost_count > 0) {
-        size_t idxs[MAX_GHOSTS];
-        size_t n = 0;
-        for (size_t i = 0; i < g_ghost_count; ++i) {
-            if (g_ghosts[i].area_id == area_id && cell_matches(g_ghosts[i].cell_id, cells, n_cells)) {
-                idxs[n++] = i;
-            }
-        }
-        for (size_t i = n; i > 1; --i) {
+    /* 2. Fill remaining slots with locally recorded player ghosts matching this area/cells. */
+    if (written < max_out && rec_n > 0) {
+        for (size_t i = rec_n; i > 1; --i) {
             size_t j = (size_t)(next_rand() % i);
-            size_t tmp = idxs[i - 1]; idxs[i - 1] = idxs[j]; idxs[j] = tmp;
+            size_t tmp = rec_idxs[i - 1]; rec_idxs[i - 1] = rec_idxs[j]; rec_idxs[j] = tmp;
         }
-        for (size_t i = 0; i < n && written < max_out; ++i) {
-            const GhostRec *g = &g_ghosts[idxs[i]];
+        for (size_t i = 0; i < rec_n && written < max_out; ++i) {
+            const GhostRec *g = &g_ghosts[rec_idxs[i]];
             out[written].ghost_id = g->ghost_id;
             out[written].area_id  = g->area_id;
             out[written].cell_id  = g->cell_id;

@@ -5,7 +5,7 @@ int check_sentinel_slots(void) {
     struct { uint8_t pad[0x58]; const uint8_t *generator; } object = {{0}, gen};
     const uintptr_t request = (uintptr_t)&object;
     if (sentinel_skip_spawn(request)) return 0;
-#ifdef _WIN32
+
     gen[132] = 1;
     uint32_t sign = 99999001;
     memcpy(gen + 8, &sign, sizeof(sign));
@@ -16,23 +16,22 @@ int check_sentinel_slots(void) {
     sign = 81200000;
     memcpy(gen + 8, &sign, sizeof(sign));
     if (is_gold_sign(request)) return 0;
-#endif
+
     const uint32_t registration = 99999999;
     memcpy(gen + 8, &registration, sizeof(registration));
     gen[3] = 225;
     gen[132] = 2;
     if (!sentinel_skip_spawn(request)) return 0;
 
-    uint8_t *white = slots, *blue = slots + 0x4c, *red = slots + 4 * 0x4c;
+    uint8_t *white = slots, *blue = slots + 0x4c, *gold = slots + 2 * 0x4c, *red = slots + 4 * 0x4c;
     float timer = 120.f;
     white[8] = 1;
     white[0x14] = white[0x18] = 2;
     memcpy(white + 0x1c, &timer, sizeof(timer));
     memcpy(blue, white, 0x4c);
-    blue[8] = 3;
-    uint8_t *gold = slots + 2 * 0x4c;
+    blue[8] = SENTINEL_ROLE;
     memcpy(gold, white, 0x4c);
-    gold[8] = 4;
+    gold[8] = GOLD_SIGN_ROLE;
     red[8] = 8;
     red[0x18] = 2;
     sentinel_update(slots);

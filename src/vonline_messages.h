@@ -23,9 +23,11 @@ void vonline_messages_on_area(uint32_t area_id);
 
 /* Query curated + player messages for `area_id`.
  * If `cells != NULL && cell_count > 0`, filters to messages in those cells.
+ * `viewer_char_id` skips player-written messages owned by the currently active character
+ * (which the game renders locally from save data) while serving messages left by other characters.
  * Returns number of messages written to `out` (up to `max_out`). */
 size_t vonline_messages_query(uint32_t area_id, const uint32_t *cells, size_t cell_count,
-                              VOnlineOutMsg *out, size_t max_out);
+                              uint32_t viewer_char_id, VOnlineOutMsg *out, size_t max_out);
 
 /* Save a player-written message (`RequestCreateBloodMessage`). Returns assigned message_id. */
 uint32_t vonline_messages_create(uint32_t area_id, uint32_t cell_id, uint32_t char_id,

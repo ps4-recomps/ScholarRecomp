@@ -157,17 +157,18 @@ typedef struct {
 
 static vo_mutex_t g_auth_lock;
 static AuthEntry  g_auth_entries[16];
+static unsigned   g_auth_next = 0;
 
 static void auth_store(const uint8_t token[8], const uint8_t key[16]) {
     vo_mutex_lock(&g_auth_lock);
-    for (int i = 0; i < 16; ++i) {
-        if (!g_auth_entries[i].used || i == 15) {
-            memcpy(g_auth_entries[i].token, token, 8);
-            memcpy(g_auth_entries[i].cwc_key, key, 16);
-            g_auth_entries[i].used = 1;
-            break;
-        }
+    unsigned slot = g_auth_next % 16u;
+    for (unsigned i = 0; i < 16u; ++i) {
+        if (!g_auth_entries[i].used) { slot = i; break; }
     }
+    memcpy(g_auth_entries[slot].token, token, 8);
+    memcpy(g_auth_entries[slot].cwc_key, key, 16);
+    g_auth_entries[slot].used = 1;
+    g_auth_next = (slot + 1u) % 16u;
     vo_mutex_unlock(&g_auth_lock);
 }
 
@@ -377,12 +378,15 @@ typedef struct {
     uint8_t            frag_buf[16384];
     size_t             frag_len;
     size_t             frag_expected;
+    uint8_t            frag_next_idx;
     int                frag_compressed;
     uint32_t           frag_decomp_len;
+    uint32_t           char_id;
     char               steam_id[64];
 } UdpSession;
 
 static UdpSession g_udp_sessions[4];
+static unsigned   g_udp_next = 0;
 
 static void pack_ack(uint8_t out[3], uint16_t local_seq, uint16_t remote_seq) {
     out[0] = (uint8_t)(local_seq & 0xFFu);
@@ -520,6 +524,7 @@ static void udp_handle_message(UdpSession *s, const uint8_t *data, size_t len, u
         while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
             if (fn == 1 && wt == 0) cid = uv;
         }
+        if (cid > 0) s->char_id = (uint32_t)cid;
         pb_put_field_varint(&out, 1, cid);
         udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
     } else if (mtype == 0x03ABu) { /* RequestCreateBloodMessage */
@@ -533,6 +538,7 @@ static void udp_handle_message(UdpSession *s, const uint8_t *data, size_t len, u
             else if (fn == 3 && wt == 0) cid  = (uint32_t)uv;
             else if (fn == 4 && wt == 2) { mdata = bv; mlen = bl; }
         }
+        if (cid > 0) s->char_id = cid;
         uint32_t new_id = vonline_messages_create(area, cell, cid, mdata, mlen);
         pb_put_field_varint(&out, 1, new_id);
         udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
@@ -585,7 +591,7 @@ static void udp_handle_message(UdpSession *s, const uint8_t *data, size_t len, u
         if (max_msgs > 32) max_msgs = 32;
         VOnlineOutMsg msgs[32];
         size_t count = dcpgpu_vonline_messages()
-            ? vonline_messages_query(area, cells, n_cells, msgs, max_msgs)
+            ? vonline_messages_query(area, cells, n_cells, s->char_id, msgs, max_msgs)
             : 0;
         pb_put_field_varint(&out, 1, area);
         for (size_t i = 0; i < count; ++i) {
@@ -767,27 +773,41 @@ static void udp_on_datagram(UdpSession *s, const uint8_t *raw, size_t raw_len) {
         }
         if (foff + frag_len > body_len) return;
         if (frag_idx == 0) {
-            if (frag_len > sizeof(s->frag_buf)) return;
+            if (frag_len > sizeof(s->frag_buf)) {
+                s->frag_len = s->frag_expected = 0;
+                s->frag_next_idx = 0;
+                return;
+            }
             memcpy(s->frag_buf, body + foff, frag_len);
             s->frag_len = frag_len;
             s->frag_expected = total_len;
+            s->frag_next_idx = 1;
             s->frag_compressed = comp ? 1 : 0;
         } else {
-            if (s->frag_len + frag_len > sizeof(s->frag_buf)) return;
+            if (frag_idx != s->frag_next_idx || s->frag_len + frag_len > sizeof(s->frag_buf)) {
+                s->frag_len = s->frag_expected = 0;
+                s->frag_next_idx = 0;
+                return;
+            }
             memcpy(s->frag_buf + s->frag_len, body + foff, frag_len);
             s->frag_len += frag_len;
+            ++s->frag_next_idx;
         }
         if (s->frag_len < s->frag_expected) {
             udp_send_raw(s, 0x31u, 0, in_local, NULL, 0);
             return;
         }
-        if (s->frag_compressed) {
+        size_t ready_len = s->frag_len;
+        int is_comp = s->frag_compressed;
+        s->frag_len = s->frag_expected = 0;
+        s->frag_next_idx = 0;
+        if (is_comp) {
             uint8_t decomp[16384];
             uLongf dlen = sizeof(decomp);
-            if (uncompress(decomp, &dlen, s->frag_buf, (uLong)s->frag_len) != Z_OK) return;
+            if (uncompress(decomp, &dlen, s->frag_buf, (uLong)ready_len) != Z_OK) return;
             udp_handle_message(s, decomp, (size_t)dlen, in_local);
         } else {
-            udp_handle_message(s, s->frag_buf, s->frag_len, in_local);
+            udp_handle_message(s, s->frag_buf, ready_len, in_local);
         }
     }
 }
@@ -865,17 +885,17 @@ static void *server_thread_main(void *arg)
                 if (!sess) {
                     uint8_t key[16];
                     if (auth_lookup(buf, key)) {
-                        for (int i = 0; i < 4; ++i) {
-                            if (!g_udp_sessions[i].used || i == 3) {
-                                sess = &g_udp_sessions[i];
-                                memset(sess, 0, sizeof(*sess));
-                                sess->used = 1;
-                                memcpy(sess->token, buf, 8);
-                                memcpy(sess->cwc_key, key, 16);
-                                sess->seq = 1;
-                                break;
-                            }
+                        unsigned slot = g_udp_next % 4u;
+                        for (unsigned i = 0; i < 4u; ++i) {
+                            if (!g_udp_sessions[i].used) { slot = i; break; }
                         }
+                        sess = &g_udp_sessions[slot];
+                        memset(sess, 0, sizeof(*sess));
+                        sess->used = 1;
+                        memcpy(sess->token, buf, 8);
+                        memcpy(sess->cwc_key, key, 16);
+                        sess->seq = 1;
+                        g_udp_next = (slot + 1u) % 4u;
                     }
                 }
                 if (sess) {
@@ -919,6 +939,7 @@ int vonline_server_start(const char *user_dir, uint16_t *out_login_port) {
     pthread_create(&g_server_thread, NULL, server_thread_main, NULL);
 #endif
     g_started = 1;
+    atexit(vonline_server_stop);
     if (out_login_port) *out_login_port = g_login_port;
     printf("VOnline: embedded FRPG2 server listening on 127.0.0.1 (login=%u auth=%u game=%u)\n",
            g_login_port, g_auth_port, g_game_port);

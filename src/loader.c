@@ -1017,8 +1017,12 @@ int main(int argc, char **argv) {
     } else puts("Red zone: protection off (DCP_RED_ZONE=0)");
 #endif
     if (known_build) {
+        int mode = 0, chance = 0;
+#ifdef _WIN32
+        mode = dcp_sentinel_mode(settings_file, &chance);
+#endif
         code_used+=runtime_ds2_hooks(image,size,entry,code+code_used,code_room-code_used,
-                                    gpu_enabled?dcpgpu_frame_rate_cap:NULL);
+                                    mode, chance);
     }
     protect(code,code_room,5);
     protect(traps, round_page((import_count + 1) * 32), 5);

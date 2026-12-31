@@ -81,9 +81,9 @@ struct Persona {
     std::string name;
     unsigned gear;
 };
-using Roster = std::array<Persona, count>;
+using Roster = std::vector<Persona>;
 
-Roster roll(std::mt19937& rng) {
+Roster roll(std::mt19937& rng, bool blue = false) {
     constexpr const char* titles[] = {"Ash",  "Rust", "Last", "Lost", "Mist", "Red",  "Dire", "Old",
                                       "Pale", "Grey", "Iron", "Salt", "Mad",  "Cold", "Dusk", "Wild"};
     constexpr const char* names[] = {"Rook",   "Bell",  "Wisp",  "Wolf",  "Fox",  "Lark", "Moth",  "Crow",
@@ -98,27 +98,38 @@ Roster roll(std::mt19937& rng) {
         gear.push_back(i);
     std::shuffle(gear.begin(), gear.end(), rng);
     static_assert(count <= FASHION_COUNT && count <= std::size(titles) * std::size(names));
-    Roster roster;
-    for (unsigned i = 0; i < count; ++i)
+    Roster roster(count);
+    constexpr const char* guards[] = {"Azure", "Oath", "Blue", "Sky", "True", "Dawn", "Moon", "Star",
+                                      "Light", "Sea", "Sun", "High", "Snow", "Fair", "Lake", "Gold"};
+    for (unsigned i = 0; i < count; ++i) {
+        if (blue) {
+            for (unsigned j = 0; j < std::size(titles); ++j) {
+                if (!handles[i].starts_with(titles[j])) continue;
+                handles[i].replace(0, std::strlen(titles[j]), guards[j]);
+                break;
+            }
+        }
         roster[i] = {handles[i], gear[i]};
+    }
     return roster;
 }
 
 // Append sorted private IDs, relocating the row directory and the shared empty
 // name at the end of each PARAM. Never replace the two vanilla Forlorn rows.
 Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
+    const auto total = static_cast<unsigned>(roster.size());
     const unsigned stride = enemy ? 360 : 212;
     const unsigned n = get<uint16_t>(src, 10), start = 64 + n * 24, end = start + n * stride;
     const unsigned first = enemy ? first_enemy : first_npc;
     require(n && end + 4 == src.size() && get(src, 0) == end && get(src, 48) == start);
-    Bytes dst(src.size() + count * (24 + stride));
+    Bytes dst(src.size() + total * (24 + stride));
     std::copy_n(src.begin(), 64, dst.begin());
-    put<uint16_t>(dst, 10, n + count);
+    put<uint16_t>(dst, 10, n + total);
     put<uint32_t>(dst, 0, dst.size() - 4);
-    put(dst, 48, start + count * 24);
+    put(dst, 48, start + total * 24);
     std::map<unsigned, unsigned> rows;
-    for (unsigned i = 0; i < n + count; ++i) {
-        const unsigned p = 64 + i * 24, out = start + count * 24 + i * stride;
+    for (unsigned i = 0; i < n + total; ++i) {
+        const unsigned p = 64 + i * 24, out = start + total * 24 + i * stride;
         unsigned id, from;
         if (i < n) {
             id = get(src, p);
@@ -126,7 +137,7 @@ Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
             require(id < first && from == start + i * stride && get(src, p + 16) == end);
             rows[id] = from;
         } else {
-            const unsigned j = i - n, base = areas[j / variants].enemy;
+            const unsigned j = i - n, base = j < count ? areas[j / variants].enemy : 810006;
             id = first + j;
             from = rows.at(enemy ? base : base / 100);
         }
@@ -181,10 +192,9 @@ Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
     }
 #ifdef _WIN32
     if (blue) {
-        // ChrNetworkPhantomParam is shared by all co-op phantoms.
-        // This tint is intentionally limited to the diagnostic session.
-        const auto role = param_row(b, 1, get(b, 64 + 35 * 24 + 16));
-        require(get(b, role) == 2);
+        // Role 3 is separate from the offline white and shade summon roles.
+        const auto role = param_row(b, 3, get(b, 64 + 35 * 24 + 16));
+        require(get(b, role) == 7);
         put(b, role, 3u);
     }
 #else
@@ -202,6 +212,7 @@ Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
 // All 1.02 localizations share the same range directory. Extend the range
 // ending at 8980 and insert offsets before the following range.
 Bytes build_names(const Bytes& src, const Roster& roster) {
+    const auto total = static_cast<unsigned>(roster.size());
     const unsigned ranges = get(src, 12), entries = get(src, 16), table = get(src, 20);
     require(ranges == 87 && entries == 821 && table == 1072 && get(src, 4) == src.size());
     Bytes out = src;
@@ -209,21 +220,21 @@ Bytes build_names(const Bytes& src, const Roster& roster) {
     for (unsigned i = 0; i < ranges; ++i) {
         const unsigned p = 28 + 12 * i;
         if (split) {
-            require(get(src, p + 4) >= first_npc + count);
-            put(out, p, get(src, p) + count);
+            require(get(src, p + 4) >= first_npc + total);
+            put(out, p, get(src, p) + total);
         } else if (get(src, p + 8) == first_npc - 1) {
             split = get(src, p) + first_npc - get(src, p + 4);
-            put(out, p + 8, first_npc + count - 1);
+            put(out, p + 8, first_npc + total - 1);
         }
     }
     require(split == 681 && src.size() >= table + 4 * entries);
-    out.insert(out.begin() + table + 4 * split, 4 * count, 0);
-    put(out, 16, entries + count);
+    out.insert(out.begin() + table + 4 * split, 4 * total, 0);
+    put(out, 16, entries + total);
     for (unsigned i = 0; i < entries; ++i) {
         const auto offset = get(src, table + 4 * i);
-        if (offset) put(out, table + 4 * (i + (i >= split ? count : 0)), offset + 4 * count);
+        if (offset) put(out, table + 4 * (i + (i >= split ? total : 0)), offset + 4 * total);
     }
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = 0; i < total; ++i) {
         put<uint32_t>(out, table + 4 * (split + i), out.size());
         for (auto c : roster[i].name) {
             out.push_back(c);
@@ -268,6 +279,9 @@ struct MapFiles {
     Bytes registration;
     unsigned row = 0, previous = variants;
     std::string script, param;
+#ifdef _WIN32
+    unsigned assist = 0, branch = 0, resume = 0, blue_row = 0, last_blue = variants;
+#endif
 
     void init(const std::filesystem::path& root, const Area& a) {
         script = std::string("ezstate/event_m") + a.map + "_00_00.esd";
@@ -312,30 +326,181 @@ struct MapFiles {
 };
 
 #ifdef _WIN32
-void prepare_guard(Event& event) {
-    auto& b = event.data;
-    constexpr unsigned base = Event::base;
-    // Retire Glencour's sign and reuse its existing generator argument (550).
-    put<uint64_t>(b, base + event.state(118123, 0) + 16, 0);
-    const unsigned command = get(b, base + event.state(118123, 1) + 24);
-    require(command == 271728);
-    put(b, base + command, 1u);
-    put(b, base + command + 4, 131741u);
+// Extend the six contiguous fsSL tables. Every link is relative to the
+// data section, including the condition list and the script name.
+struct SentinelEvent {
+    enum Table { Groups, States, Conditions, Commands, Arguments, Links, Code };
+    static constexpr unsigned stride[] = {32, 72, 56, 24, 16, 8};
+    static constexpr unsigned base = Event::base;
+    Bytes& data;
+    unsigned start[7]{72}, count[6]{};
+    Bytes extra[7];
 
-    // The invasion helper generates red in state 1. Delay entry into
-    // state 4 and issue the second GenerateNpcPhantom there.
-    const auto wait = event.condition(event.state(2147483507, 1));
-    const auto arrival = event.state(2147483507, 4);
-    require(get(b, wait) == arrival && get(b, base + arrival + 32) == 0);
-    put<uint64_t>(b, base + arrival + 24, command);
-    put<uint64_t>(b, base + arrival + 32, 1);
-    // Zone 2 is unreachable in this fixture. Borrow its argument storage
-    // for a copy of the native timer expression, leaving the original intact.
-    constexpr unsigned timer = 375072 - base;
-    std::copy_n(b.begin() + base + 371436, 16, b.begin() + base + timer);
-    put(b, base + timer + 4, 8.0);
-    put<uint64_t>(b, wait + 40, timer);
-    put<uint64_t>(b, wait + 48, 16);
+    explicit SentinelEvent(Bytes& b) : data(b) {
+        for (unsigned i = 0; i < Code; ++i) {
+            count[i] = get(b, 40 + i * 8);
+            start[i + 1] = start[i] + count[i] * stride[i];
+        }
+        require(start[Links] == get(b, 76) && base + start[Code] < b.size());
+    }
+
+    struct Command {
+        unsigned id;
+        std::vector<unsigned> args;
+    };
+    struct Step {
+        std::vector<Command> commands;
+        Bytes condition;
+        bool exit_on_failure = false;
+    };
+
+    static void append(Bytes& b, std::initializer_list<int64_t> fields) {
+        for (auto v : fields) {
+            b.resize(b.size() + 8);
+            put(b, b.size() - 8, v);
+        }
+    }
+
+    unsigned install(unsigned spawn, const std::vector<Step>& steps) {
+        unsigned n = steps.size(), commands = 0, args = 0;
+        for (auto& step : steps) {
+            commands += step.commands.size();
+            for (auto& cmd : step.commands)
+                args += cmd.args.size();
+        }
+        unsigned checks = n;
+        for (auto& step : steps)
+            checks += step.exit_on_failure;
+        const unsigned add[] = {1, n + 1, checks, commands, args, checks};
+        auto relocate = [&](unsigned old) {
+            unsigned offset = old;
+            for (unsigned i = 0; i < Code; ++i)
+                if (old >= start[i + 1]) offset += add[i] * stride[i];
+            return offset;
+        };
+        auto next = [&](unsigned i) -> int64_t {
+            if (i == Code) return relocate(get(data, 84)) + extra[i].size();
+            return relocate(start[i]) + stride[i] * count[i] + extra[i].size();
+        };
+        const auto first = next(States);
+        const auto destination = relocate(get(data, spawn));
+        append(extra[Groups], {2147483000, first, n, first});
+        for (unsigned i = 0; i < n; ++i) {
+            const auto& step = steps[i];
+            auto size = static_cast<int64_t>(step.commands.size());
+            append(extra[States], {i, next(Links), step.exit_on_failure ? 2 : 1, size ? next(Commands) : -1,
+                                   size, -1, 0, -1, 0});
+            for (auto& cmd : step.commands) {
+                append(extra[Commands],
+                       {(int64_t(cmd.id) << 32) | 1, next(Arguments), int64_t(cmd.args.size())});
+                for (auto arg : cmd.args) {
+                    const bool input = arg == UINT32_MAX;
+                    append(extra[Arguments], {next(Code), input ? 3 : 6});
+                    auto& code = extra[Code];
+                    if (input) {
+                        // Reuse the invader helper's first spawn point.
+                        code.insert(code.end(), {0x41, 0xb8, 0xa1});
+                    } else {
+                        code.push_back(0x82);
+                        code.resize(code.size() + 4);
+                        put(code, code.size() - 4, arg);
+                        code.push_back(0xa1);
+                    }
+                }
+            }
+            append(extra[Links], {next(Conditions)});
+            append(extra[Conditions], {i + 1 == n ? destination : first + 72 * (i + 1), -1, 0, -1, 0,
+                                       next(Code), int64_t(step.condition.size())});
+            extra[Code].insert(extra[Code].end(), step.condition.begin(), step.condition.end());
+            if (step.exit_on_failure) {
+                // A nonmember must still finish the invader's original helper.
+                append(extra[Links], {next(Conditions)});
+                append(extra[Conditions], {destination, -1, 0, -1, 0, next(Code), 2});
+                extra[Code].insert(extra[Code].end(), {0x41, 0xa1});
+            }
+        }
+        // Multi-state groups end with a duplicate of their initial state.
+        extra[States].resize((n + 1) * 72);
+        std::copy_n(extra[States].begin(), 72, extra[States].begin() + n * 72);
+
+        const std::initializer_list<unsigned> offsets[] = {{8, 24}, {8, 24, 40, 56}, {0, 8, 24, 40}, {8}, {0},
+                                                           {0}};
+        for (unsigned i = 0; i < Code; ++i) {
+            require(extra[i].size() == add[i] * stride[i]);
+            for (unsigned p = start[i]; p < start[i + 1]; p += stride[i]) {
+                for (auto field : offsets[i]) {
+                    unsigned addr = base + p + field;
+                    const auto old = get(data, addr);
+                    if (old != UINT32_MAX) put(data, addr, relocate(old));
+                }
+            }
+            put(data, 40 + i * 8, count[i] + add[i]);
+        }
+        const auto name = get(data, 84);
+        if (extra[Code].size() % 2) extra[Code].push_back(0);
+        const unsigned delta = relocate(start[Code]) - start[Code] + extra[Code].size();
+        put(data, 76, relocate(start[Links]));
+        put(data, base + 32, count[Groups] + 1);
+        for (unsigned p : {20u, 84u, 92u, 100u, base + 40})
+            put(data, p, get(data, p) + delta);
+        data.insert(data.begin() + base + name, extra[Code].begin(), extra[Code].end());
+        for (int i = Links; i >= 0; --i)
+            data.insert(data.begin() + base + start[i + 1], extra[i].begin(), extra[i].end());
+        return first;
+    }
+};
+
+constexpr unsigned blue_gen = 9999;
+constexpr unsigned blue_reg = 99999999;
+struct SentinelMap {
+    uint32_t location_crc, helper;
+};
+constexpr SentinelMap sentinel_maps[] = {
+    {0x5ebde3dc, 2147483577}, {0x99a3ce35, 2147483572}, {0x214032f0, 2147483507}, {0x5ff28c14, 2147483580},
+    {0x0754ef45, 2147483541}, {0x09376fea, 2147483585}, {0xec40fed7, 2147483539}, {0xd03618f3, 2147483575},
+    {0x6f6135e8, 2147483598}, {0x9b2c466c, 2147483582}, {0xa3ebe2b6, 2147483568}, {0xeed0c2ec, 2147483568},
+    {0xfd89be64, 2147483607}, {0x5d2e8574, 2147483588}, {0x252df5d7, 2147483570},
+};
+static_assert(std::size(sentinel_maps) == std::size(areas));
+
+unsigned clone_row(Bytes& b, unsigned source, unsigned id, unsigned stride) {
+    unsigned n = get<uint16_t>(b, 10), end = get(b, 0), start = 64 + n * 24;
+    require(get(b, 48) == start && start + n * stride == end && end + 4 == b.size());
+    unsigned from = param_row(b, source);
+    b.insert(b.begin() + start, 24, 0);
+    put(b, start, id);
+    put(b, start + 8, end);
+    put<uint16_t>(b, 10, n + 1);
+    put(b, 0, end + 24 + stride);
+    put(b, 48, start + 24);
+    for (unsigned p = 64; p <= start; p += 24) {
+        require(p == start || get(b, p) < id);
+        put(b, p + 8, get(b, p + 8) + 24);
+        put(b, p + 16, end + 24 + stride);
+    }
+    b.insert(b.begin() + end + 24, stride, 0);
+    std::copy_n(b.begin() + from + 24, stride, b.begin() + end + 24);
+    return end + 24;
+}
+
+void prepare_guard(MapFiles& map, unsigned i, bool covenant) {
+    auto& e = map.event;
+    unsigned helper = sentinel_maps[i].helper;
+    auto spawn = e.state(helper, 1);
+    require(get(e.data, Event::base + get(e.data, Event::base + spawn + 24) + 4) == 131741);
+    // GetStateTime(3) >= 8. A separate transition checks GetPlayerCovenant() == 4.
+    Bytes wait = {0x43, 0x84, 0xa6, 0x81, 0, 0, 0, 0, 0, 0, 0, 0, 0x94, 0x40, 0x96, 0xa1};
+    put(wait, 4, 8.0);
+    const Bytes yes = {0x41, 0xa1};
+    std::vector<SentinelEvent::Step> steps;
+    if (covenant)
+        steps.push_back({{}, {0x82, 0x39, 0xfd, 1, 0, 0x84, 0xa6, 0x44, 0x95, 0x40, 0x96, 0xa1}, true});
+    steps.push_back({{}, wait});
+    if (areas[i].zones) steps.back().commands.push_back({131703, {blue_gen, UINT32_MAX}});
+    steps.push_back({{{131741, {blue_gen}}}, yes});
+    map.assist = SentinelEvent(e.data).install(e.condition(spawn), steps);
+    map.branch = e.condition(e.state(helper, 1));
+    map.resume = get(e.data, map.branch);
 }
 #endif
 
@@ -347,27 +512,36 @@ struct Session {
     std::map<std::string, Bytes, std::less<>> fixed;
 #ifdef _WIN32
     std::filesystem::path game;
-    bool sentinel = false;
+    unsigned summon = 0;
+    std::mt19937 defenders;
 
-    void enable_sentinel() {
-        auto& m = maps[2];
-        auto& gen = fixed.at("param/generatorparam_m10_16_00_00.param");
-        constexpr auto loc = "param/generatorlocation_m10_16_00_00.param";
-        auto& locations = fixed[loc];
-        locations = load(game / loc, 0x214032f0);
-        const auto guard = param_row(gen, 550), red = param_row(gen, 932);
-        const auto position = param_row(locations, 550);
-        require(get(gen, guard + 8) == 85000002 && gen[guard + 3] == 225);
-        std::copy_n(gen.begin() + red, 160, gen.begin() + guard);
-        put(gen, guard + 8, 85000002u);
-        gen[guard + 3] = 225;
-        m.registration[param_row(m.registration, 85000002) + 12] = 2;
-        put(locations, position, -49.f);
-        put(locations, position + 4, 5.35f);
-        put(locations, position + 8, 66.4f);
-        prepare_guard(m.event);
+    void enable_sentinel(unsigned mode, unsigned percent) {
+        auto blue = roll(defenders, true);
+        roster.insert(roster.end(), blue.begin(), blue.end());
+        for (auto& [path, file] : fixed) {
+            if (path.ends_with("npcmenu.fmg")) file = build_names(load(game / path), roster);
+        }
         fixed[regulation] = build_regulation(load(game / regulation, 0x2a28af25), roster, true);
-        sentinel = true;
+        for (unsigned i = 0; i < maps.size(); ++i) {
+            auto& m = maps[i];
+            auto suffix = std::string("_m") + areas[i].map + "_00_00.param";
+            auto& gen = fixed.at("param/generatorparam" + suffix);
+            auto loc = "param/generatorlocation" + suffix;
+            auto& locations = fixed[loc];
+            locations = load(game / loc, sentinel_maps[i].location_crc);
+            const auto red = areas[i].generator;
+            const auto guard = clone_row(gen, red, blue_gen, 160);
+            const auto source = get(gen, guard + 8);
+            put(gen, guard + 8, blue_reg);
+            gen[guard + 3] = 225;
+            clone_row(locations, red, blue_gen, 32);
+            m.blue_row = clone_row(m.registration, source, blue_reg, 16);
+            put(m.registration, m.blue_row + 4, 810010u);
+            put(m.registration, m.blue_row + 8, 810000u);
+            m.row = param_row(m.registration, source);
+            prepare_guard(m, i, mode == 2);
+        }
+        summon = percent;
     }
 #endif
 
@@ -375,6 +549,7 @@ struct Session {
         : random(seed), chance(percent), roster(roll(random)) {
 #ifdef _WIN32
         game = root;
+        defenders.seed(seed ^ 0x426c7565u);
 #endif
         fixed[regulation] = build_regulation(load(root / regulation, 0x2a28af25), roster);
         for (auto locale : {"english", "chinese", "french", "germany", "italian", "japanese", "korean",
@@ -422,13 +597,28 @@ struct Session {
                 put(m.registration, m.row, first_enemy + id);
                 std::printf("Invaders: m%s persona %s loadout %u\n", a.map, roster[id].name.c_str(),
                             roster[id].gear + 1);
+#ifdef _WIN32
+                if (summon) {
+                    auto guard = std::uniform_int_distribution<unsigned>(0, variants - 1)(defenders);
+                    if (guard == m.last_blue) guard = (guard + 1) % variants;
+                    m.last_blue = guard;
+                    auto blue = count + i * variants + guard;
+                    put(m.registration, m.blue_row, first_enemy + blue);
+                    std::printf("Sentinels: m%s persona %s loadout %u\n", a.map, roster[blue].name.c_str(),
+                                roster[blue].gear + 1);
+                }
+#endif
                 return snapshot(m.registration);
             }
             if (path == m.script) {
                 const bool armed = draw(100) < chance;
                 unsigned zone = a.zones ? draw(a.zones) : 0;
 #ifdef _WIN32
-                if (sentinel && i == 2) zone = 0;
+                if (summon) {
+                    bool help = armed && std::uniform_int_distribution<unsigned>(0, 99)(defenders) < summon;
+                    put(m.event.data, m.branch, help ? m.assist : m.resume);
+                    std::printf("Sentinels: m%s %s\n", a.map, help ? "eligible" : "skipped");
+                }
 #endif
                 const unsigned state = armed ? (a.zones ? m.zone_id(a, zone) : 2) : 1;
                 put(m.event.data, m.event.condition(m.event.state(a.group, 0)),
@@ -473,10 +663,10 @@ void invader_configure(const char* app0, int percent) {
 }
 
 #ifdef _WIN32
-int invader_prepare_sentinel() {
-    if (!session || session->chance != 100) return 0;
+int invader_prepare_sentinel(int mode, int percent) {
+    if (!session || (mode != 1 && mode != 2) || percent < 1 || percent > 100) return 0;
     try {
-        session->enable_sentinel();
+        session->enable_sentinel(mode, percent);
         return 1;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Sentinel: reverting to stock files (%s)\n", e.what());
@@ -499,6 +689,11 @@ InvaderFile invader_open(const char* path) {
 
 size_t invader_size(const char* path) {
     if (!session) return 0;
-    auto it = session->fixed.find(relative(path));
+    const auto name = relative(path);
+    for (const auto& map : session->maps) {
+        if (name == map.param) return map.registration.size();
+        if (name == map.script) return map.event.data.size();
+    }
+    auto it = session->fixed.find(name);
     return it == session->fixed.end() ? 0 : it->second.size();
 }

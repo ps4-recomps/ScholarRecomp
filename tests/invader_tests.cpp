@@ -24,6 +24,7 @@ using Bytes = std::vector<uint8_t>;
 static Bytes read_file(const std::string& path) {
     auto f = invader_open(path.c_str());
     CHECK(f.bytes && f.size);
+    CHECK(f.size == invader_size(path.c_str()));
     Bytes b(f.bytes, f.bytes + f.size);
     std::free(f.bytes);
     return b;
@@ -36,7 +37,7 @@ static unsigned get(const Bytes& b, size_t p) {
     return v;
 }
 
-static void check_roster() {
+static void check_roster(unsigned total = 60) {
     const auto dcx = read_file("regulation.bnd.dcx");
     CHECK(dcx.size() == invader_size("/app0/regulation.bnd.dcx"));
     uLongf raw = __builtin_bswap32(get(dcx, 28));
@@ -48,15 +49,16 @@ static void check_roster() {
         unsigned bnd = 64 + index * 24;
         unsigned param = get(data, bnd + 16);
         unsigned n = get(data, param + 8) >> 16;
-        CHECK(n == (index == 85 ? 976 : 117) + 60);
-        for (unsigned j = 0; j < 60; ++j) {
-            unsigned p = param + 64 + (n - 60 + j) * 24;
+        CHECK(n == (index == 85 ? 976 : 117) + total);
+        for (unsigned j = 0; j < total; ++j) {
+            unsigned p = param + 64 + (n - total + j) * 24;
             unsigned row = param + get(data, p + 8);
             if (index == 85) {
                 CHECK(get(data, p) == 900000 + j);
                 CHECK(get(data, row + 16) == 8981 + j && get(data, row + 348) == 8981 + j);
             } else {
                 CHECK(get(data, p) == 8981 + j);
+                if (j % 60 == 0) equipment.clear();
                 equipment.insert({get(data, row + 108), get(data, row + 120), get(data, row + 132),
                                   get(data, row + 136), get(data, row + 140), get(data, row + 144)});
             }
@@ -70,9 +72,9 @@ static void check_roster() {
         const auto path = std::string("menu/text/") + locale + "/npcmenu.fmg";
         if (!invader_size(path.c_str())) continue;
         auto f = read_file(path);
-        CHECK(get(f, 4) == f.size() && get(f, 16) == 881);
+        CHECK(get(f, 4) == f.size() && get(f, 16) == 821 + total);
         std::set<std::string> names;
-        for (unsigned j = 0; j < 60; ++j) {
+        for (unsigned j = 0; j < total; ++j) {
             unsigned off = get(f, get(f, 20) + 4 * (681 + j));
             std::string name;
             while (f.at(off)) {
@@ -83,11 +85,11 @@ static void check_roster() {
             CHECK(!name.empty());
             names.insert(name);
         }
-        CHECK(names.size() == 60);
+        CHECK(names.size() == total);
         if (english.empty()) english = names;
         CHECK(names == english);
     }
-    CHECK(english.size() == 60);
+    CHECK(english.size() == total);
 }
 
 int main(int argc, char** argv) {
@@ -144,19 +146,41 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     const char* location = "param/generatorlocation_m10_16_00_00.param";
     CHECK(!invader_size(location));
-    CHECK(invader_prepare_sentinel());
-    CHECK(invader_size(location));
-    auto spike = read_file("ezstate/event_m10_16_00_00.esd");
-    CHECK(get(spike, 108 + 44656 + 16) == 0);
-    CHECK(get(spike, 108 + 148696 + 24) == 271728);
-    CHECK(get(spike, 108 + 271728 + 4) == 131741);
-    for (int n = 0; n < 16; ++n)
-        CHECK(read_file("ezstate/event_m10_16_00_00.esd") == spike);
+    CHECK(!invader_prepare_sentinel(0, 100));
+    CHECK(!invader_prepare_sentinel(3, 100));
+    CHECK(!invader_prepare_sentinel(1, 0));
+    CHECK(invader_prepare_sentinel(1, 100));
+    check_roster(120);
+    for (unsigned i = 0; i < std::size(maps); ++i) {
+        const auto stem = std::string(maps[i].name) + "_00_00";
+        auto last = [](const Bytes& b, unsigned id) {
+            unsigned p = 64 + 24 * ((get(b, 8) >> 16) - 1);
+            CHECK(get(b, p) == id);
+            return get(b, p + 8);
+        };
+        auto gen = read_file("param/generatorparam_m" + stem + ".param");
+        auto loc = read_file("param/generatorlocation_m" + stem + ".param");
+        CHECK(last(loc, 9999) + 32 == get(loc, 0));
+        CHECK(get(gen, last(gen, 9999) + 8) == 99999999);
+        std::set<unsigned> targets;
+        unsigned prev = 0;
+        for (int j = 0; j < 80; ++j) {
+            auto reg = read_file("param/generatorregistparam_m" + stem + ".param");
+            auto id = get(reg, last(reg, 99999999));
+            CHECK(id >= 900060 && (id - 900060) / 4 == i && id != prev);
+            prev = id;
+            auto event = read_file("ezstate/event_m" + stem + ".esd");
+            CHECK(get(event, 20) + 108 == event.size());
+            CHECK(get(event, 180 + (get(event, 40) - 1) * 32) == 2147483000);
+            targets.insert(get(event, maps[i].entry + 32 + 3 * 72));
+        }
+        CHECK(targets.size() == maps[i].zones);
+    }
 #endif
     for (unsigned chance : {25, 50, 75}) {
         invader_configure(argv[1], chance);
 #ifdef _WIN32
-        CHECK(!invader_prepare_sentinel() && !invader_size(location));
+        CHECK(!invader_size(location));
 #endif
         unsigned hits = 0;
         for (unsigned n = 0; n < 512; ++n) {
@@ -165,7 +189,22 @@ int main(int argc, char** argv) {
         }
         CHECK(std::abs(int(hits * 100 / 512) - int(chance)) < 12);
     }
+#ifdef _WIN32
+    for (auto chance : {25, 50, 75, 100}) {
+        invader_configure(argv[1], 100);
+        CHECK(invader_prepare_sentinel(2, chance));
+        unsigned hits = 0;
+        for (int i = 0; i < 512; ++i) {
+            auto b = read_file("ezstate/event_m10_16_00_00.esd");
+            auto group = 180 + (get(b, 40) - 1) * 32;
+            auto guard = get(b, group + 8);
+            CHECK(get(b, 108 + guard + 16) == 2); // covenant match or immediate return
+            hits += get(b, 108 + 243200 + 32 + 4 * 72) == guard;
+        }
+        CHECK(std::abs(int(hits * 100 / 512) - chance) < 10);
+    }
+#endif
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));
-    puts("PASS: 15 map events, repeat rolls, 60 personas, localizations, frequency and off mode");
+    puts("PASS: 15 map events, repeat rolls, randomized rosters, localizations, frequency and off mode");
 }

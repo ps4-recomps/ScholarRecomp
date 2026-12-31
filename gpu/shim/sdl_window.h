@@ -41,6 +41,7 @@ private:
     std::atomic<bool> is_open{true};
     std::mutex text_mutex;
     bool text_requested{}, text_active{};
+    bool relative_mouse = false;
     int display_mode = -1; ///< applied DcpSettings display mode (window thread)
     void ApplyDisplayMode(int mode);
     void ToggleBorderless();

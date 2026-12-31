@@ -50,6 +50,8 @@ int dcpgpu_vonline_messages(void);
 int dcpgpu_vonline_ghosts(void);
 int dcpgpu_vonline_bloodstains(void);
 int dcpgpu_vonline_covenants(void);
+/* Reports whether player 1 is using the built-in Steam Deck controller (Desktop Mode input/cursor handling). */
+void dcpgpu_set_steam_deck_controller(int connected);
 /* Controller button prompts layout: 0 = PlayStation, 1 = Xbox (A/B/X/Y), 2 = Nintendo (B/A/Y/X). */
 int dcpgpu_button_prompts(void);
 /* Notifies the video core that host code wrote into guest RAM (e.g. decoded video frames). */

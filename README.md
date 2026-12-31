@@ -18,14 +18,14 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 
 - **Direct x86-64 → ARM64 Static Recompiler (`recomp/`):** Lifts `eboot.bin` + `libc.prx` + `libSceFios2.prx` (132,288 functions, 2,162 PIC jump tables) into a reloc-free `DS2AOT01` binary directly on-device with zero external toolchain required, verified bit-for-bit against LLVM/Clang across 21.15M emitted instructions and validated against real x86-64 hardware via `tests/recomp_diff/run_diff.py`.
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
-- **Live Upscaling & Frame Pacing (`Insert` or `R3 + L2`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
+- **Live Upscaling & Frame Pacing (`Insert` or `Hold Select 2s`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
 - **[Virtual Online](#virtual-online)** adds local messages, ghosts, bloodstains, **Virtual Invaders**, **[Virtual Blue Sentinels](#virtual-blue-sentinels)**, **[Virtual Summon Signs](#virtual-summon-signs)**, **[Virtual Duel Signs](#virtual-duel-signs)** (Red Sign Soapstone & Dragon Eye), and **[Virtual Covenants](#virtual-covenants)** (Blue Sentinel Arbiters, Brotherhood of Blood Aura invaders, Bell Keepers, and Rat King guardians with native covenant reward drops) across Windows, Linux / Steam Deck, and Android.
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
 
 ## Virtual Online
 
-The game stays single-player. Virtual Online runs on your device at `127.0.0.1` and needs no internet connection, PSN account or other players. Choose **Gameplay → Online mode** in the launcher or open the overlay with **Insert** or **R3 + L2**.
+The game stays single-player. Virtual Online runs on your device at `127.0.0.1` and needs no internet connection, PSN account or other players. Choose **Gameplay → Online mode** in the launcher or open the overlay with **Insert** or **Hold Select (2s)**.
 
 | Setting | Default | Takes effect |
 |---|---|---|

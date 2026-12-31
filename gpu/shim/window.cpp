@@ -118,6 +118,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     }
     ApplyDisplayMode(DcpSettings::Get().display_mode);
     SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
 #endif
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -233,10 +234,27 @@ void WindowSDL::ToggleBorderless() {
     DcpSettings::SaveDisplayMode();
 }
 
-// Window thread. Hidden only in borderless fullscreen with focus and no mouse-driven overlay open.
+// Window thread. Hidden in borderless fullscreen with focus and no overlay open.
+// When a Steam Deck controller is active during gameplay, also engage SDL relative mouse mode
+// while focused so Steam Desktop Mode's synthetic mouse motion (sticks/trackpads) cannot show
+// a floating cursor or escape onto desktop panels when triggers are pressed.
 void WindowSDL::UpdateCursor() {
     const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
-    const bool active = (flags & SDL_WINDOW_FULLSCREEN) != 0 && (flags & SDL_WINDOW_INPUT_FOCUS) != 0 &&
+    const bool focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const bool want_relative = DcpOverlay::SteamDeckController() && focused &&
+                               !DcpOverlay::CapturesInput() && !text_active;
+    if (want_relative != relative_mouse) {
+        if (SDL_SetWindowRelativeMouseMode(window, want_relative)) {
+            relative_mouse = want_relative;
+            if (!want_relative && DcpOverlay::CapturesInput()) {
+                SDL_RaiseWindow(window);
+            }
+        }
+    }
+    if (relative_mouse) {
+        return;
+    }
+    const bool active = (flags & SDL_WINDOW_FULLSCREEN) != 0 && focused &&
                         !DcpOverlay::CapturesInput();
     if (const auto visible = cursor.Update(active, DcpCursor::Hider::Clock::now())) {
         if (*visible) {
@@ -251,6 +269,10 @@ bool WindowSDL::PollEvents() {
     if (!window) {
         return true;
     }
+    if (DcpOverlay::QuitRequested()) {
+        is_open = false;
+        return false;
+    }
     {
         std::scoped_lock lock{text_mutex};
         if (text_requested) { // SDL text input must be toggled from the window thread
@@ -262,6 +284,7 @@ bool WindowSDL::PollEvents() {
     }
     if (!text_active) {
         DcpOverlay::UpdateTextInput(window);
+        DcpOverlay::PollShortcuts();
     }
     if (const int mode = DcpSettings::Get().display_mode; mode != display_mode) {
         ApplyDisplayMode(mode);

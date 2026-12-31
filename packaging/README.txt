@@ -28,7 +28,7 @@ INSTALL & PLAY
 2. On the launcher's Play page, click "Install game..." and select your PS4
    base .pkg (and then the 1.02 update .pkg).
 3. Press PLAY.
-4. Press Insert (or R3 + L2 on a controller) to open the in-game settings menu
+4. Press Insert (or hold Select for 2s on a controller) to open the in-game settings menu
    (resolution scale, FSR 1.0 / GSR 2 upscaling, 30/40/60 FPS cap, button
    prompts, FPS counter). Press F11 for Borderless Fullscreen.
 

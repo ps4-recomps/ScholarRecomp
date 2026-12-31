@@ -55,7 +55,7 @@ or Snapdragon GSR 2 upscaling).
 PLAYING
 -------
 - F11 switches between Windowed and Borderless Fullscreen.
-- Insert (or R3 + L2 on a controller) opens the in-game settings overlay
+- Insert (or hold Select for 2s on a controller) opens the in-game settings overlay
   (resolution scale, FSR 1.0 / GSR 2 upscaling, 30/40/60 FPS cap, button
   prompts, FPS counter).
 - Built-in Steam Deck controls and standard SDL gamepads work out of the box.

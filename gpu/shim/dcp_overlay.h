@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The in-game settings menu (Dear ImGui), drawn by the presenter into the swapchain image after the game frame.
-// Insert (keyboard) or R3+L2 (gamepad) opens it; while it is open the game gets no pad/keyboard input.
+// Insert (keyboard) or Hold Select for 2s (gamepad) opens it; while it is open the game gets no pad/keyboard input.
 
 #pragma once
 
@@ -24,6 +24,8 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count);
 
 /// Window thread, for every SDL event: true when the menu consumed it.
 bool HandleEvent(const SDL_Event& event);
+/// Window thread, once per poll: checks hold-based shortcuts (Hold Select 2s).
+void PollShortcuts();
 /// Turns SDL text input on while the menu edits a value (window thread, once per poll).
 void UpdateTextInput(SDL_Window* window);
 
@@ -47,6 +49,13 @@ void SetDisplayScale(float scale);
 
 /// The menu is open or a text entry is shown: the game's input is held neutral.
 bool CapturesInput();
+
+/// True once the user confirmed "Exit Game" in the settings menu.
+bool QuitRequested();
+
+/// Player 1 is using the built-in Steam Deck controller (affects Desktop Mode cursor lock & overlay nav).
+void SetSteamDeckController(bool connected);
+bool SteamDeckController();
 
 /// The runtime's buttons (PS4 bits) that move and confirm the save list, polled every frame.
 void SetChoiceInput(uint32_t (*buttons)());

@@ -56,8 +56,17 @@ namespace {
 std::mutex imgui_mutex; // the ImGui context: window thread (input) and present thread
 bool initialized = false;
 std::atomic<bool> menu_open{false};
+std::atomic<bool> quit_requested{false};
+std::atomic<bool> steam_deck_controller{false};
 std::atomic<float> display_scale{1.0f};
-bool r3_down = false, l2_down = false;
+constexpr auto kSelectHoldDuration = std::chrono::seconds(2);
+bool select_down = false;
+bool select_hold_triggered = false;
+std::chrono::steady_clock::time_point select_held_since{};
+bool confirm_exit = false;
+bool focus_confirm_exit = false;
+bool focus_menu_on_open = false;
+int ignore_mouse_frames = 0;
 std::atomic<bool> loading{false};
 std::atomic<u32> loading_done{0}, loading_total{0};
 std::atomic<u32> background_done{0}, background_total{0};
@@ -83,13 +92,19 @@ float base_scale = 1.0f;
 std::chrono::steady_clock::time_point last_present{};
 float frame_ms_avg = 0.0f;
 
-void SetOpen(bool value) {
+void SetOpen(bool value, bool via_gamepad = false) {
     if (menu_open.exchange(value) == value) {
         return;
     }
-    ImGui::GetIO().MouseDrawCursor = value;
+    ImGuiIO& io = ImGui::GetIO();
+    io.MouseDrawCursor = value && !via_gamepad;
+    confirm_exit = false;
+    focus_confirm_exit = false;
     if (value) {
+        io.AddFocusEvent(true);
         requested_tab = DcpSettings::Get().menu_tab;
+        focus_menu_on_open = true;
+        ignore_mouse_frames = via_gamepad ? 6 : 0;
     }
     if (!value && dirty) {
         dirty = false;
@@ -411,14 +426,21 @@ void Menu() {
     ImGui::SetNextWindowSize(ImVec2(std::min(760.0f * base_scale, viewport->WorkSize.x * 0.94f),
                                     std::min(680.0f * base_scale, viewport->WorkSize.y * 0.92f)),
                              ImGuiCond_Appearing);
+    if (focus_menu_on_open) {
+        ImGui::SetNextWindowFocus();
+    }
     bool keep_open = true;
     static const std::string heading = [] {
         const std::string_view title = Common::ElfInfo::Instance().Title();
-        return std::string(title.empty() ? "Dark Souls II: Scholar of the First Sin" : title) + "  (Insert / R3+L2)";
+        return std::string(title.empty() ? "Dark Souls II: Scholar of the First Sin" : title) +
+               "  (Insert / Hold Select 2s)";
     }();
     if (!ImGui::Begin(heading.c_str(), &keep_open, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
+    }
+    if (focus_menu_on_open) {
+        ImGui::SetNavCursorVisible(true);
     }
     footer_help = nullptr;
     constexpr int TabCount = 2;
@@ -444,7 +466,14 @@ void Menu() {
                 s.menu_tab = tab;
                 dirty = true;
             }
-            if (ImGui::BeginChild("##body", ImVec2(0, -footer))) {
+            // ImGuiChildFlags_NavFlattened lets gamepad/keyboard nav move seamlessly between
+            // the tabs, every setting inside ##body, and the Exit Game / Close footer buttons
+            // without requiring a touchscreen/mouse click to focus the child region.
+            if (ImGui::BeginChild("##body", ImVec2(0, -footer), ImGuiChildFlags_NavFlattened)) {
+                if (focus_menu_on_open) {
+                    ImGui::SetKeyboardFocusHere();
+                    focus_menu_on_open = false;
+                }
                 switch (tab) {
                 case 0: ImageTab(); break;
                 default: OverlayTab(); break;
@@ -463,11 +492,53 @@ void Menu() {
 
     ImGui::Separator();
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", footer_help ? footer_help : "L1 / R1 or Q / E: switch tabs. Settings are saved in ds2.ini.");
+    if (confirm_exit) {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f),
+                           "Exit Dark Souls II now? Unsaved progress since the last autosave will be lost.");
+    } else {
+        ImGui::TextDisabled("%s", footer_help ? footer_help
+                                              : "L1 / R1 or Q / E: switch tabs. Settings are saved in ds2.ini.");
+    }
     ImGui::PopTextWrapPos();
     ImGui::NewLine();
+    if (confirm_exit) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.16f, 0.16f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.76f, 0.22f, 0.22f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.50f, 0.12f, 0.12f, 1.0f));
+        if (focus_confirm_exit) {
+            ImGui::SetKeyboardFocusHere();
+            focus_confirm_exit = false;
+        }
+        if (ImGui::Button("Confirm Exit")) {
+            if (dirty) {
+                dirty = false;
+                DcpSettings::Save();
+            }
+            quit_requested.store(true, std::memory_order_release);
+            keep_open = false;
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            confirm_exit = false;
+        }
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.14f, 0.14f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.18f, 0.18f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.36f, 0.10f, 0.10f, 1.0f));
+        if (ImGui::Button("Exit Game")) {
+            confirm_exit = true;
+            focus_confirm_exit = true;
+        }
+        ImGui::PopStyleColor(3);
+        Help("Save settings and exit Dark Souls II cleanly.");
+    }
+    ImGui::SameLine();
     const float close_width = ImGui::CalcTextSize("Close").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - close_width);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > close_width) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - close_width);
+    }
     if (ImGui::Button("Close")) {
         keep_open = false;
     }
@@ -712,7 +783,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
         return;
     }
     initialized = true;
-    std::printf("Overlay: menu ready (Insert or R3+L2)\n");
+    std::printf("Overlay: menu ready (Insert or Hold Select 2s)\n");
 }
 
 void UpdateTextInput(SDL_Window* window) {
@@ -857,6 +928,18 @@ void SetChoiceInput(uint32_t (*buttons)()) {
     choice_input = buttons;
 }
 
+void PollShortcuts() {
+    std::scoped_lock lock{imgui_mutex};
+    if (!initialized || text_entry_active || choice_active) {
+        return;
+    }
+    if (select_down && !select_hold_triggered &&
+        std::chrono::steady_clock::now() - select_held_since >= kSelectHoldDuration) {
+        select_hold_triggered = true;
+        SetOpen(!menu_open.load(std::memory_order_relaxed), true);
+    }
+}
+
 bool HandleEvent(const SDL_Event& event) {
     std::scoped_lock lock{imgui_mutex};
     if (!initialized) {
@@ -872,6 +955,24 @@ bool HandleEvent(const SDL_Event& event) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: {
         const bool down = event.type == SDL_EVENT_KEY_DOWN;
+        // In Steam Deck Desktop Mode, Steam Input emits synthetic arrow/Return/Space/Escape keys
+        // alongside native HIDAPI gamepad events; suppress them while navigating the overlay so
+        // D-pad/stick/A/B don't double-step or prematurely close the menu on B.
+        if (steam_deck_controller.load(std::memory_order_relaxed) && !io.WantTextInput) {
+            switch (event.key.key) {
+            case SDLK_UP:
+            case SDLK_DOWN:
+            case SDLK_LEFT:
+            case SDLK_RIGHT:
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+            case SDLK_SPACE:
+            case SDLK_ESCAPE:
+                return captured;
+            default:
+                break;
+            }
+        }
         if (down && !event.key.repeat &&
             (event.key.key == SDLK_INSERT || (is_open && event.key.key == SDLK_ESCAPE))) {
             SetOpen(event.key.key == SDLK_INSERT ? !is_open : false);
@@ -888,16 +989,26 @@ bool HandleEvent(const SDL_Event& event) {
         }
         return true;
     }
+    case SDL_EVENT_GAMEPAD_REMOVED: {
+        select_down = false;
+        select_hold_triggered = false;
+        return false;
+    }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         const u8 button = event.gbutton.button;
-        // R3+L2 opens the menu: L3 and R3 alone are game actions.
-        if (button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-            r3_down = down;
-            if (down && l2_down) {
-                SetOpen(!is_open);
-                return true;
+        // Holding Select/Back for 2 seconds toggles the settings overlay (polled in PollShortcuts).
+        if (button == SDL_GAMEPAD_BUTTON_BACK) {
+            if (down) {
+                if (!select_down) {
+                    select_down = true;
+                    select_hold_triggered = false;
+                    select_held_since = std::chrono::steady_clock::now();
+                }
+            } else {
+                select_down = false;
+                select_hold_triggered = false;
             }
         }
         if (!captured) {
@@ -909,14 +1020,27 @@ bool HandleEvent(const SDL_Event& event) {
         return true;
     }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-        if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
-            const bool down = event.gaxis.value > 16000;
-            if (down && !l2_down && r3_down) {
-                l2_down = true;
-                SetOpen(!is_open);
-                return true;
-            }
-            l2_down = down;
+        if (!captured) {
+            return false;
+        }
+        const auto stick = [](int value) -> float {
+            constexpr float deadzone = 8000.0f;
+            const float v = std::clamp(float(value) / 32767.0f, 0.0f, 1.0f);
+            return v > deadzone / 32767.0f ? (v - deadzone / 32767.0f) / (1.0f - deadzone / 32767.0f) : 0.0f;
+        };
+        if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) {
+            const float neg = stick(-event.gaxis.value);
+            const float pos = stick(event.gaxis.value);
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, neg > 0.0f, neg);
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, pos > 0.0f, pos);
+            return true;
+        }
+        if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
+            const float neg = stick(-event.gaxis.value);
+            const float pos = stick(event.gaxis.value);
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, neg > 0.0f, neg);
+            io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, pos > 0.0f, pos);
+            return true;
         }
         return false;
     }
@@ -933,6 +1057,12 @@ bool HandleEvent(const SDL_Event& event) {
         if (!captured) {
             return false;
         }
+        // Ignore the synthetic pointer warp right after SDL_SetWindowRelativeMouseMode(false)
+        // when opening via gamepad so it doesn't hide the gamepad nav highlight.
+        if (ignore_mouse_frames > 0) {
+            return true;
+        }
+        io.MouseDrawCursor = true;
         const float density = PixelDensity(event.motion.windowID);
         io.AddMousePosEvent(event.motion.x * density, event.motion.y * density);
         return true;
@@ -985,6 +1115,18 @@ void SetDisplayScale(float scale) {
 
 bool CapturesInput() {
     return menu_open || text_entry_active || choice_active;
+}
+
+bool QuitRequested() {
+    return quit_requested.load(std::memory_order_acquire);
+}
+
+void SetSteamDeckController(bool connected) {
+    steam_deck_controller.store(connected, std::memory_order_relaxed);
+}
+
+bool SteamDeckController() {
+    return steam_deck_controller.load(std::memory_order_relaxed);
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -1044,9 +1186,10 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     const float scale = std::clamp(std::max(float(extent.height) / 1080.0f, dpi_scale * 0.85f),
                                    1.80f, 2.40f);
 #else
-    // Desktop UI scale follows the display height (1080p = 1.0). On Steam Deck / handheld
-    // Gaming Mode (1280x800), keep a comfortable readability floor so the R3+L2 menu isn't tiny.
-    static const bool handheld = std::getenv("SteamDeck") != nullptr || std::getenv("SteamGamepadUI") != nullptr;
+    // Desktop UI scale follows the display height (1080p = 1.0). On Steam Deck (both Gaming Mode
+    // and Desktop Mode at 1280x800), keep a comfortable readability floor so the overlay isn't tiny.
+    static const bool env_handheld = std::getenv("SteamDeck") != nullptr || std::getenv("SteamGamepadUI") != nullptr;
+    const bool handheld = env_handheld || steam_deck_controller.load(std::memory_order_relaxed);
     const float floor_scale = handheld ? 1.10f : 0.85f;
     const float scale = std::max(float(extent.height) / 1080.0f, floor_scale);
 #endif
@@ -1058,6 +1201,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
 
     UpdateChoiceTextures();
+    if (ignore_mouse_frames > 0) {
+        --ignore_mouse_frames;
+    }
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
     if (loading) {

@@ -142,6 +142,26 @@ static bool known_controller(const char *key) {
     for (int i=0;i<MAX_PADS;++i) if (!strcmp(bindings[i].key,key)) return true;
     return false;
 }
+static bool is_steam_deck_gamepad(SDL_Gamepad *g) {
+    if (!g) return false;
+    if (SDL_GetGamepadVendor(g)==0x28de && SDL_GetGamepadProduct(g)==0x1205) return true;
+    const char *name=SDL_GetGamepadName(g);
+    return name && strstr(name,"Steam Deck")!=NULL;
+}
+/* In Steam Deck Desktop Mode, Steam Input's default desktop layout simultaneously maps the built-in
+ * controller to keyboard arrow keys (which this runtime maps to the right camera stick), Return/Space,
+ * and mouse movement/clicks while SDL3 already reads the raw HIDAPI Steam Deck gamepad. Suppress the
+ * keyboard/mouse gameplay fallback when a Steam Deck controller is active on player 1 unless opted in. */
+static bool suppress_desktop_kb_mouse(SDL_Gamepad *g) {
+    if (!is_steam_deck_gamepad(g)) return false;
+    static int checked, allow;
+    if (!checked) {
+        const char *env=getenv("DCP_DECK_ALLOW_KB_PAD");
+        allow=env && *env && strcmp(env,"0")!=0;
+        checked=1;
+    }
+    return !allow;
+}
 /* Gives new gamepads their players' slots (bound_slot); called under lock. A disconnected
  * gamepad frees its slot, but the player stays logged in, as on the PS4. */
 static void refresh_gamepads(void) {
@@ -152,6 +172,7 @@ static void refresh_gamepads(void) {
         printf("Runtime: gamepad %d disconnected\n",i+1);
         SDL_CloseGamepad(slots[i].gamepad);
         slots[i].gamepad=NULL;
+        if (i==0) dcpgpu_set_steam_deck_controller(0);
     }
     static uint64_t last_scan;
     const uint64_t now=now_us();
@@ -170,6 +191,12 @@ static void refresh_gamepads(void) {
         if (slot<0) { SDL_CloseGamepad(g); continue; }
         slots[slot].gamepad=g;
         ++slots[slot].connected_count;
+        if (slot==0) {
+            const bool deck=is_steam_deck_gamepad(g);
+            dcpgpu_set_steam_deck_controller(deck ? 1 : 0);
+            if (deck && suppress_desktop_kb_mouse(g))
+                puts("Runtime: Steam Deck controller active — suppressing desktop keyboard/mouse fallback (DCP_DECK_ALLOW_KB_PAD=1 to override)");
+        }
         const char *name=SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "gamepad";
         /* A controller remembered for another, occupied slot (a twin without a serial) plays here this time, and
          * so does a new one in the slot of a remembered controller that is away (all players remembered). */
@@ -539,8 +566,10 @@ static void sample_host(int slot, PadData *d) {
         if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0);
     }
     /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
-     * follows the keys only while one of them is held. */
-    if (!k) return;
+     * follows the keys only while one of them is held. Skip on Steam Deck controller so Steam's
+     * Desktop Mode bindings (Left Stick -> arrow keys -> camera, L2/R2 -> mouse clicks, A/Y ->
+     * Return/Space) never double-drive camera or buttons alongside native HIDAPI gamepad input. */
+    if (!k || suppress_desktop_kb_mouse(g)) return;
     const MouseInput mouse=mouse_input();
     for (size_t i=0;i<key_map.count;++i)
         if (source_down(k,mouse.buttons,key_map.entries[i].source)) player1_skills|=key_map.entries[i].ps;
@@ -699,8 +728,10 @@ static uint32_t host_buttons(void) {
     if (g) for (size_t i=0;i<pad_map.count;++i)
         if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) buttons|=pad_map.entries[i].ps;
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
-    const SDL_MouseButtonFlags mouse=k ? mouse_input().buttons : 0;
-    if (k) for (size_t i=0;i<key_map.count;++i) if (source_down(k,mouse,key_map.entries[i].source)) buttons|=key_map.entries[i].ps;
+    if (k && !suppress_desktop_kb_mouse(g)) {
+        const SDL_MouseButtonFlags mouse=mouse_input().buttons;
+        for (size_t i=0;i<key_map.count;++i) if (source_down(k,mouse,key_map.entries[i].source)) buttons|=key_map.entries[i].ps;
+    }
     return buttons;
 }
 /* Buttons for the port's save list (sceSaveDataDialog), polled by the overlay every frame while

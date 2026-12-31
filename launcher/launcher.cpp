@@ -91,7 +91,7 @@ constexpr char kAnisotropyHelp[] =
     "Sharper textures on floors and walls seen at an angle. Game uses the game's own filtering.";
 constexpr char kFrameRateCapHelp[] =
     "30 FPS or 40 FPS (120 Hz displays) gives steady handheld pacing and thermals. 60 FPS is native. "
-    "Change live any time via the in-game menu (Insert, or R3 + L2).";
+    "Change live any time via the in-game menu (Insert, or hold Select for 2s).";
 constexpr char kTextLanguageHelp[] =
     "Language of the game's text and speech. Only the languages your package has are available; others show the "
     "game's own fallback.";
@@ -1074,7 +1074,7 @@ private:
 
     void PageControls(trg::Ui& ui) {
         ui.Info("Controller", "Automatic: built-in handheld, Xbox, Nintendo, and PlayStation controllers work directly.");
-        ui.Info("In-game menu", "Press R3 + L2 (or Insert on keyboard) during gameplay to tweak resolution, upscaler, and FPS live.");
+        ui.Info("In-game menu", "Hold Select for 2s (or press Insert on keyboard) during gameplay to tweak resolution, upscaler, and FPS live.");
 #ifndef __ANDROID__
         ui.Info("Window mode", "F11 switches Windowed and Borderless Fullscreen.");
         ui.Heading("Players");

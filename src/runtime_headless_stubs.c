@@ -27,6 +27,7 @@ int dcpgpu_choice_begin(const char *title, const char *const *items, const char 
 int dcpgpu_choice_poll(void) { return -2; }
 void dcpgpu_choice_set_input(uint32_t (*buttons)(void)) { (void)buttons; }
 int dcpgpu_button_prompts(void) { return 0; }
+void dcpgpu_set_steam_deck_controller(int connected) { (void)connected; }
 void dcpgpu_invalidate_memory(uintptr_t address, uint64_t size) { (void)address; (void)size; }
 
 uintptr_t runtime_audio_resolve(const char *name) { (void)name; return 0; }

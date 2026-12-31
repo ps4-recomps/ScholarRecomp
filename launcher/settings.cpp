@@ -52,7 +52,7 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kVirtualOnlineGhostsKey, "1"},
     {kVirtualOnlineBloodstainsKey, "1"},
     {kInvaderChanceKey, "0"},
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
     {kSentinelModeKey, "0"},
     {kSentinelChanceKey, "100"},
 #endif
@@ -263,7 +263,7 @@ extern "C" int dcp_invader_chance(const char* settings_file) {
     return IsValidSetting(kInvaderChanceKey, value) ? std::atoi(value.c_str()) : 0;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 extern "C" int dcp_sentinel_mode(const char* settings_file, int* chance) {
     using namespace dcp;
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));

@@ -61,7 +61,7 @@ int dcp_text_language(const char *settings_file);
 /* 1 when virtual_online is enabled in the settings file (default 1), 0 for strict offline mode. */
 int dcp_virtual_online(const char *settings_file);
 int dcp_invader_chance(const char *settings_file);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 int dcp_sentinel_mode(const char *settings_file, int *chance);
 #endif
 

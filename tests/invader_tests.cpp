@@ -92,7 +92,10 @@ static void check_roster(unsigned total = 60) {
     CHECK(english.size() == total);
 }
 
+extern "C" int check_sentinel_slots(void);
+
 int main(int argc, char** argv) {
+    CHECK(check_sentinel_slots());
     CHECK(argc == 2);
     invader_configure(argv[1], 0);
     CHECK(!invader_size("regulation.bnd.dcx"));

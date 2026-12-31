@@ -362,7 +362,7 @@ void OverlayTab() {
         ChoiceRow("Virtual Invaders", s.virtual_invaders_percent, chances, percentages, 5,
                   "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
                   "Can affect normal progression. Off keeps stock encounters. Restart to apply.");
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
         static const char* const modes[] = {"Off", "Always", "Way of Blue"};
         static const int mode_values[] = {0, 1, 2};
         ChoiceRow("Virtual Blue Sentinels", s.sentinel_mode, modes, mode_values, 3,

@@ -23,7 +23,7 @@ static inline size_t invader_size(const char* path) {
 }
 #else
 void invader_configure(const char* app0, int percent);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 int invader_prepare_sentinel(int mode, int percent);
 #endif
 InvaderFile invader_open(const char* path);

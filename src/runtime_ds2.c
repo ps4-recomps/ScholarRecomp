@@ -4,63 +4,24 @@
 #include "guest_hook.h"
 #include "vonline_invaders.h"
 #include <stdio.h>
-#include <stdatomic.h>
 #include <string.h>
 #include <zlib.h>
 
-// Offline NPC generators normally resolve to roles 1, 2 and 8. Reserve
-// the separate cooperative role 3 for the synthetic automatic summon.
-static atomic_bool invaded;
-
-static int is_sentinel(GuestRegs *regs) {
-    const uint8_t *gen = *(const uint8_t **)(regs->rdi + 0x58);
-    uint32_t registration;
-    memcpy(&registration, gen + 8, sizeof(registration));
-    return registration == 99999999 && gen[3] == 225 && gen[132] == 2;
-}
+#include "sentinel_runtime.h"
 
 static void GUEST_HOOK_ABI sentinel_role(GuestRegs *regs) {
-    if (is_sentinel(regs)) {
+    if (is_sentinel(regs->rdi)) {
         regs->rax = 3;
         regs->skip = 1;
     }
 }
 
 static void GUEST_HOOK_ABI sentinel_spawn(GuestRegs *regs) {
-    if (is_sentinel(regs)) {
-        if (!atomic_load(&invaded)) {
-            regs->skip = 1;
-            return;
-        }
-        puts("Sentinels: requesting defender");
-    }
+    if (sentinel_skip_spawn(regs->rdi)) regs->skip = 1;
 }
 
-// Just before the five local phantom slots update, check for a live
-// invader. Once it leaves, shorten only the defender's active timer.
-// The game handles the return message, animation and slot cleanup.
 static void GUEST_HOOK_ABI sentinel_tick(GuestRegs *regs) {
-    uint8_t *slots = (uint8_t *)regs->r15;
-    uint8_t *guard = NULL;
-    int red = 0;
-    for (unsigned i = 0; i < 5; ++i) {
-        uint8_t *slot = slots + i * 0x4c;
-        uint32_t state, next;
-        memcpy(&state, slot + 0x14, sizeof(state));
-        memcpy(&next, slot + 0x18, sizeof(next));
-        if (slot[8] == 8 && (next == 1 || next == 2)) red = 1;
-        if (slot[8] == 3 && state == 2 && next == 2) guard = slot;
-    }
-    atomic_store(&invaded, red);
-    if (guard && !red) {
-        float remaining;
-        memcpy(&remaining, guard + 0x1c, sizeof(remaining));
-        if (remaining > 1.f) {
-            puts("Sentinels: returning defender");
-            remaining = 1.f;
-            memcpy(guard + 0x1c, &remaining, sizeof(remaining));
-        }
-    }
+    sentinel_update((uint8_t *)regs->r15);
 }
 #endif
 

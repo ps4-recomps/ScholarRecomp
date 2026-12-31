@@ -44,6 +44,7 @@ int runtime_slot_for_symbol(std::string_view sym) {
     if (sym == "ds2_helper_x87")       return DS2_AOT_RT_HELPER_X87;
     if (sym == "ds2_helper_udiv128")   return DS2_AOT_RT_HELPER_UDIV128;
     if (sym == "ds2_helper_sdiv128")   return DS2_AOT_RT_HELPER_SDIV128;
+    if (sym == "ds2_helper_sentinel")  return DS2_AOT_RT_SENTINEL;
     if (sym == "ds2_helper_cpuid")     return DS2_AOT_RT_HELPER_CPUID;
     return -1;
 }

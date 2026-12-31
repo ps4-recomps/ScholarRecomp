@@ -966,7 +966,7 @@ private:
         ui.Choice("Virtual Invaders", "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
                   "Enter the selected zone to trigger it. Can affect normal progression. Off keeps stock encounters.",
                   kInvaderChanceKey, "0", {{"0", "Off"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 5);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
         ui.Choice("Virtual Blue Sentinels", "Requires Virtual Invaders. Summon a defender for any covenant or only while in Way of Blue.",
                   kSentinelModeKey, "0", {{"0", "Off"}, {"1", "Always"}, {"2", "Way of Blue"}}, 3);
         ui.Choice("Sentinel summon chance", "Chance for a defender to assist during an eligible invasion.",

@@ -99,7 +99,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "virtual_invaders_percent") {
         const int percent = ParseInt(value, 0);
         v.virtual_invaders_percent = percent >= 0 && percent <= 100 && percent % 25 == 0 ? percent : 0;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
     } else if (key == "virtual_blue_sentinels") {
         const int mode = ParseInt(value, 0);
         v.sentinel_mode = mode == 1 || mode == 2 ? mode : 0;
@@ -343,7 +343,7 @@ bool Save() {
         {"virtual_online_ghosts", flag(v.virtual_online_ghosts)},
         {"virtual_online_bloodstains", flag(v.virtual_online_bloodstains)},
         {"virtual_invaders_percent", std::to_string(v.virtual_invaders_percent.load())},
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
         {"virtual_blue_sentinels", std::to_string(v.sentinel_mode.load())},
         {"virtual_blue_sentinels_percent", std::to_string(v.sentinel_percent.load())},
 #endif

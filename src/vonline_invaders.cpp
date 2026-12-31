@@ -162,7 +162,7 @@ Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
     return dst;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 unsigned param_row(const Bytes& data, unsigned id, unsigned base = 0) {
     for (unsigned i = 0; i < get<uint16_t>(data, base + 10); ++i) {
         unsigned p = base + 64 + i * 24;
@@ -190,7 +190,7 @@ Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
             if (get(b, q) > off) put<uint32_t>(b, q, get(b, q) + updated.size() - len);
         }
     }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
     if (blue) {
         // Role 3 is separate from the offline white and shade summon roles.
         const auto role = param_row(b, 3, get(b, 64 + 35 * 24 + 16));
@@ -279,7 +279,7 @@ struct MapFiles {
     Bytes registration;
     unsigned row = 0, previous = variants;
     std::string script, param;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
     unsigned assist = 0, branch = 0, resume = 0, blue_row = 0, last_blue = variants;
 #endif
 
@@ -325,7 +325,7 @@ struct MapFiles {
     }
 };
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 // Extend the six contiguous fsSL tables. Every link is relative to the
 // data section, including the condition list and the script name.
 struct SentinelEvent {
@@ -510,7 +510,7 @@ struct Session {
     Roster roster;
     std::array<MapFiles, std::size(areas)> maps;
     std::map<std::string, Bytes, std::less<>> fixed;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
     std::filesystem::path game;
     unsigned summon = 0;
     std::mt19937 defenders;
@@ -547,7 +547,7 @@ struct Session {
 
     Session(const std::filesystem::path& root, unsigned percent, unsigned seed)
         : random(seed), chance(percent), roster(roll(random)) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
         game = root;
         defenders.seed(seed ^ 0x426c7565u);
 #endif
@@ -597,7 +597,7 @@ struct Session {
                 put(m.registration, m.row, first_enemy + id);
                 std::printf("Invaders: m%s persona %s loadout %u\n", a.map, roster[id].name.c_str(),
                             roster[id].gear + 1);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
                 if (summon) {
                     auto guard = std::uniform_int_distribution<unsigned>(0, variants - 1)(defenders);
                     if (guard == m.last_blue) guard = (guard + 1) % variants;
@@ -613,7 +613,7 @@ struct Session {
             if (path == m.script) {
                 const bool armed = draw(100) < chance;
                 unsigned zone = a.zones ? draw(a.zones) : 0;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
                 if (summon) {
                     bool help = armed && std::uniform_int_distribution<unsigned>(0, 99)(defenders) < summon;
                     put(m.event.data, m.branch, help ? m.assist : m.resume);
@@ -662,7 +662,7 @@ void invader_configure(const char* app0, int percent) {
     }
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 int invader_prepare_sentinel(int mode, int percent) {
     if (!session || (mode != 1 && mode != 2) || percent < 1 || percent > 100) return 0;
     try {

@@ -33,6 +33,22 @@
 #include "runtime_log.h"
 
 #ifdef DCP_AOT_DYNAMIC
+#include "sentinel_runtime.h"
+#include <zlib.h>
+static int sentinel_enabled;
+
+static uint64_t ds2_helper_sentinel(GuestContext *ctx, uint64_t site, uint64_t unused) {
+    (void)unused;
+    if (!sentinel_enabled) return 0;
+    if (site == 0x296420) sentinel_update((uint8_t *)ctx->gpr[15]);
+    if (site == 0x4ac0b0) return sentinel_skip_spawn(ctx->gpr[7]);
+    if (site == 0x4ac040 && is_sentinel(ctx->gpr[7])) {
+        ctx->gpr[0] = 3;
+        return 1;
+    }
+    return 0;
+}
+
 /* Runtime bridge entry points patched into the DS2AOT01 code header before mprotect(RX). */
 extern void ds2_call_dispatch(void);
 extern void ds2_tail_dispatch(void);
@@ -505,7 +521,21 @@ int main(int argc, char **argv) {
 #ifdef DCP_ANDROID_APK
         runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir ? user_dir : ".");
         runtime_vonline_patch_image(g_image, size);
-        if (runtime_vonline_enabled()) invader_configure(app0, dcp_invader_chance(settings_file));
+        if (runtime_vonline_enabled()) {
+            invader_configure(app0, dcp_invader_chance(settings_file));
+#ifdef DCP_AOT_DYNAMIC
+            int chance;
+            int mode = dcp_sentinel_mode(settings_file, &chance);
+            if (mode && size == 40650812 && entry == 0x5dc2a0 &&
+                crc32(0, g_image + 0x4ac040, 11) == 0xccdf2c72 &&
+                crc32(0, g_image + 0x4ac0b0, 8) == 0xf7ba9982 &&
+                crc32(0, g_image + 0x296420, 14) == 0xe4c45216 &&
+                invader_prepare_sentinel(mode, chance)) {
+                sentinel_enabled = 1;
+                printf("Sentinels: %s, %d%%\n", mode == 2 ? "Way of Blue" : "Always", chance);
+            }
+#endif
+        }
 #endif
         uint64_t sdk = 0;
         if (procparam) memcpy(&sdk, g_image + procparam + 16, 8);
@@ -614,7 +644,7 @@ int main(int argc, char **argv) {
             done += (size_t)r;
         }
 
-        /* Patch the 9 host runtime bridge pointers at offset 0 before flipping page to RX (W^X). */
+        /* Patch the host runtime bridge pointers at offset 0 before flipping page to RX (W^X). */
         uint64_t rt_ptrs[DS2_AOT_RT_COUNT] = {
             (uint64_t)(uintptr_t)&ds2_call_dispatch,
             (uint64_t)(uintptr_t)&ds2_tail_dispatch,
@@ -625,6 +655,7 @@ int main(int argc, char **argv) {
             (uint64_t)(uintptr_t)&ds2_helper_udiv128,
             (uint64_t)(uintptr_t)&ds2_helper_sdiv128,
             (uint64_t)(uintptr_t)&ds2_helper_cpuid,
+            (uint64_t)(uintptr_t)&ds2_helper_sentinel,
         };
         memcpy(code_mem, rt_ptrs, sizeof(rt_ptrs));
         __builtin___clear_cache((char *)code_mem, (char *)code_mem + hdr.code_size);

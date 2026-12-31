@@ -127,7 +127,7 @@ if (DCP_FFMPEG_FOUND)
 endif()
 
 # Optional read-only audit against a local prepared CUSA01589 1.02 directory.
-add_executable(ds2-invader-tests EXCLUDE_FROM_ALL tests/invader_tests.cpp src/vonline_invaders.cpp)
+add_executable(ds2-invader-tests EXCLUDE_FROM_ALL tests/invader_tests.cpp tests/sentinel_tests.c src/vonline_invaders.cpp)
 target_include_directories(ds2-invader-tests PRIVATE src)
 target_compile_features(ds2-invader-tests PRIVATE cxx_std_20)
 target_link_libraries(ds2-invader-tests PRIVATE ZLIB::ZLIB Threads::Threads)

@@ -1778,7 +1778,7 @@ bool lift_function_impl(const uint8_t* mem,
                         const std::unordered_set<uint64_t>* noreturn_targets,
                         Arm64Emitter& em,
                         LiftStats& stats,
-                        bool emit_comments) {
+                        bool emit_comments, bool sentinel_sites = false) {
     ZydisDecoder decoder;
     ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
     ZydisFormatter formatter;
@@ -2184,6 +2184,24 @@ bool lift_function_impl(const uint8_t* mem,
 
             const auto cat = insn.meta.category;
             uint64_t next_va = li.va + li.len;
+
+            // Bundle-only guest callbacks. Both entry sites can return early.
+            if (sentinel_sites && (li.va == 0x296420 || li.va == 0x4ac040 || li.va == 0x4ac0b0)) {
+                em.mov_imm32("w24", static_cast<uint32_t>(li.va));
+                st.emit_helper_call("ds2_helper_sentinel");
+                if (li.va != 0x296420) {
+                    const auto resume = st.next_local_label("sentinel_resume");
+                    em.fmt("cbz x17, %s", resume.c_str());
+                    em.line("ldr x17, [x4], #8");
+                    em.line("ldp x30, x16, [sp], #16");
+                    em.line("cmp x17, x16");
+                    em.line("b.ne 1f");
+                    em.line("ret");
+                    em.line("1:");
+                    em.line("b SYM(ds2_ret_mismatch)");
+                    em.label(resume);
+                }
+            }
 
             // --- RET ---
             if (cat == ZYDIS_CATEGORY_RET) {
@@ -2698,7 +2716,8 @@ bool lift_boot_image_to_bundle(const BootImage& img,
             std::snprintf(sym, sizeof(sym), "ds2_fn_%" PRIx64, fn.start);
             if (lift_function_impl(img.data.data(), img.data.size(), fn.start, fn.end, fn.landing_pads,
                                    sym, &img, &analysis.plt_map, &known_funcs, &native_import_target,
-                                   &noreturn_targets, fn_em, wr.stats, /*emit_comments=*/false)) {
+                                   &noreturn_targets, fn_em, wr.stats, /*emit_comments=*/false,
+                                   img.image_size == 40650812 && img.entry == 0x5dc2a0)) {
                 if (!assemble_arm64_text(fn_em.buf, wr.chunk, wr.err, /*elf_compat_mode=*/false)) {
                     wr.err = std::string(sym) + ": " + wr.err;
                     wr.ok = false;

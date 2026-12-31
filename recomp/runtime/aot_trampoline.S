@@ -311,6 +311,7 @@ SYM(ds2_helper_call):
     mov x1, x24
     mov x2, x25
     blr x17
+    mov x17, x0  /* Optional helper result, independent of guest RAX. */
 
     /* Reload guest XMM0..15, NZCV, and GPRs X0..X15 (picking up any updates written by helper) */
     add x19, x28, #CTX_XMM_OFF

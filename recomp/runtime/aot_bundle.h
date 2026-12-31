@@ -10,7 +10,7 @@
  *   [imports_file_off .. +import_count*8]  Ds2AotImportEntry[import_count]
  *
  * Runtime bridge layout at offset 0 of the mapped code image (page-aligned at code_base):
- *   [0x000 .. 0x047]  uint64_t rt_ptrs[DS2_AOT_RT_COUNT]  (patched by loader before mprotect(RX))
+ *   [0x000 .. 0x04F]  uint64_t rt_ptrs[DS2_AOT_RT_COUNT]  (patched by loader before mprotect(RX))
  *   [0x080 .. 0x0CF]  5 x 16-byte direct veneers (ds2_call_dispatch, ds2_tail_dispatch,
  *                     ds2_ret_mismatch, ds2_call_host_import, ds2_helper_call)
  */
@@ -25,7 +25,7 @@ extern "C" {
 
 #define DS2_AOT_BUNDLE_MAGIC    "DS2AOT01"
 #define DS2_AOT_BUNDLE_VERSION  1u
-#define DS2_AOT_LIFTER_VERSION  1u
+#define DS2_AOT_LIFTER_VERSION  2u
 
 enum {
     DS2_AOT_RT_CALL_DISPATCH    = 0,
@@ -37,7 +37,8 @@ enum {
     DS2_AOT_RT_HELPER_UDIV128   = 6,
     DS2_AOT_RT_HELPER_SDIV128   = 7,
     DS2_AOT_RT_HELPER_CPUID     = 8,
-    DS2_AOT_RT_COUNT            = 9,
+    DS2_AOT_RT_SENTINEL         = 9,
+    DS2_AOT_RT_COUNT            = 10,
 };
 
 #define DS2_AOT_BRIDGE_SIZE     0x100u

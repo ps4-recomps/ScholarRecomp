@@ -88,3 +88,24 @@ build/cmake/clang64/bin/ds2-loader.exe --no-launcher --user build/bastille-test/
 ```
 
 Run in a fresh shell and close it after testing. Load slot one and wait on the rampart. The game should announce Onion Knight and spawn a hostile red phantom. The fixture restricts overrides to the three listed inputs. Normal launches ignore them unless both switches are enabled. This test does not establish random encounter rates, repeatability in one playthrough, or progression safety.
+
+## Virtual Invaders
+
+Set `virtual_invaders_percent` in `ds2.ini` to 0 (stock encounters), 25, 50, 75 or 100. Virtual Online and a restart are required. Leave the Bastille spike switch unset. A successful roll arms one native encounter on event script load. To roll again, leave and reload the map. A bonfire rest may keep the same files loaded. There is no timer.
+
+The prepared 1.02 files contain 45 supported trigger choices across these map IDs. The counts come from the Forlorn event groups in [the runtime table](../src/vonline_invaders.cpp).
+
+| Zones | Map IDs |
+|---|---|
+| 1 | m10_23 (fixed), m10_25 |
+| 2 | m10_19, m10_32, m20_24 |
+| 3 | m10_16, m10_27, m20_11, m20_21, m50_36, m50_37 |
+| 4 | m10_10, m10_14 |
+| 5 | m50_35 |
+| 6 | m10_17 |
+
+Enemy references alone are insufficient. m10_15 uses related enemies in torch events and m10_18 lacks a matching invasion event for generator 938. Both stay untouched.
+
+The loader supplies in-memory copies of game files. It appends 60 EnemyParam rows starting at 900000, with NPC status and name IDs starting at 8981 (enemy row offsets +16 and +348). Each launch shuffles 256 possible names and 64 gear sets. Each map gets four distinct opponents. Consecutive registration opens select different opponents. The map script skips the cached lottery but retains region and multiplayer checks. To allow later rolls, the overlay clears the associated flag at generator offset +92 and omits the completion write following the m10_23 summon. The original files stay intact. The game still autosaves.
+
+For a reproducible Windows check, build the optional `ds2-invader-tests` target and pass the prepared game directory as its only argument. With `DCP_INVADER_SEED=47` the audit exercised 128 reloads per map, every zone, all 12 installed name tables and 512 rolls per intermediate rate. It checks generated inputs without running the game. Windows gameplay on isolated saves showed native announcements and attacks in Lost Bastille and Dragon Aerie. Verify repeat invasions after victory, rewards and progression on disposable saves before relying on them.

@@ -362,6 +362,14 @@ void OverlayTab() {
         ChoiceRow("Virtual Invaders", s.virtual_invaders_percent, chances, percentages, 5,
                   "Requires Virtual Online. Chance to arm a Forlorn encounter per supported map load. "
                   "Can affect normal progression. Off keeps stock encounters. Restart to apply.");
+#ifdef _WIN32
+        static const char* const modes[] = {"Off", "Always", "Way of Blue"};
+        static const int mode_values[] = {0, 1, 2};
+        ChoiceRow("Virtual Blue Sentinels", s.sentinel_mode, modes, mode_values, 3,
+                  "Requires Virtual Invaders. Always allows any covenant. Way of Blue requires membership. Restart to apply.");
+        ChoiceRow("Sentinel summon chance", s.sentinel_percent, chances + 1, percentages + 1, 4,
+                  "Chance of assistance per eligible invasion. Restart to apply.");
+#endif
         ImGui::EndTable();
     }
     ImGui::SeparatorText("About");

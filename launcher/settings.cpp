@@ -52,6 +52,10 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kVirtualOnlineGhostsKey, "1"},
     {kVirtualOnlineBloodstainsKey, "1"},
     {kInvaderChanceKey, "0"},
+#ifdef _WIN32
+    {kSentinelModeKey, "0"},
+    {kSentinelChanceKey, "100"},
+#endif
     {kLauncherXKey, ""},
     {kLauncherYKey, ""},
     {kLauncherWidthKey, ""},
@@ -85,6 +89,8 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         return std::find(values.begin(), values.end(), value) != values.end();
     };
     if (key == kInvaderChanceKey) return one_of({"0", "25", "50", "75", "100"});
+    if (key == kSentinelModeKey) return one_of({"0", "1", "2"});
+    if (key == kSentinelChanceKey) return one_of({"25", "50", "75", "100"});
     if (key == kDisplayModeKey) {
         return one_of({"windowed", "borderless"});
     }
@@ -256,3 +262,12 @@ extern "C" int dcp_invader_chance(const char* settings_file) {
     const auto value = settings.Get(kInvaderChanceKey, "0");
     return IsValidSetting(kInvaderChanceKey, value) ? std::atoi(value.c_str()) : 0;
 }
+
+#ifdef _WIN32
+extern "C" int dcp_sentinel_mode(const char* settings_file, int* chance) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    *chance = std::atoi(settings.Get(kSentinelChanceKey, "100").c_str());
+    return std::atoi(settings.Get(kSentinelModeKey, "0").c_str());
+}
+#endif

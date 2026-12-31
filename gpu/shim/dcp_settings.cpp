@@ -99,6 +99,14 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "virtual_invaders_percent") {
         const int percent = ParseInt(value, 0);
         v.virtual_invaders_percent = percent >= 0 && percent <= 100 && percent % 25 == 0 ? percent : 0;
+#ifdef _WIN32
+    } else if (key == "virtual_blue_sentinels") {
+        const int mode = ParseInt(value, 0);
+        v.sentinel_mode = mode == 1 || mode == 2 ? mode : 0;
+    } else if (key == "virtual_blue_sentinels_percent") {
+        const int chance = ParseInt(value, 100);
+        v.sentinel_percent = chance >= 25 && chance <= 100 && chance % 25 == 0 ? chance : 100;
+#endif
     } else if (key == "window_width") {
         v.requested_width = std::clamp(ParseInt(value, 0), 0, 16384);
     } else if (key == "window_height") {
@@ -335,6 +343,10 @@ bool Save() {
         {"virtual_online_ghosts", flag(v.virtual_online_ghosts)},
         {"virtual_online_bloodstains", flag(v.virtual_online_bloodstains)},
         {"virtual_invaders_percent", std::to_string(v.virtual_invaders_percent.load())},
+#ifdef _WIN32
+        {"virtual_blue_sentinels", std::to_string(v.sentinel_mode.load())},
+        {"virtual_blue_sentinels_percent", std::to_string(v.sentinel_percent.load())},
+#endif
         {"show_fps", flag(v.show_fps)},
         {"overlay_scale", std::to_string(v.overlay_scale.load())},
         {"overlay_corner", std::to_string(v.overlay_corner.load())},

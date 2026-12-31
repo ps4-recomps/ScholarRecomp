@@ -67,3 +67,24 @@ Verified end-to-end boot from logos → title screen → offline PSN dialogs →
 3. **`DrawPipeline` / `ThreadedRecording` stall on map load (`src/loader.c`):** With `DrawPipeline` (bit 37) enabled, `GpuCommandProcessor` spun in `WaitRegMem`/`FlushLabels` while `main` waited in `sceKernelWaitEqueue` during `m10_02_00_00` load. Defaulting `runtime_disabled_optimizations` to `0x2000000010` (`DrawPipeline | ThreadedRecording`, overridable via `DCP_DISABLE_OPTIMIZATIONS`) eliminated the stall.
 4. **Black 3D scene behind HUD — tiled 64×64 color-grading LUT readback (`gpu/shadps4/video_core/texture_cache/texture_cache.cpp`):** DS2's HDR scene (`1920x1080 R16G16B16A16Sfloat`) rendered cleanly, but Pass `#68` (`ToneMap_TabledToneMap`, `fs_0x000000005fc51ec7`) maps every pixel through a `16×16×16` 3D color-grading LUT (`ToneMap+0x498`). On map load, `0x9a8c68 → 0xddbeb8` dispatches compute shader `cs_0x00000000a040875f` to copy the zone's 64×64 `R8G8B8A8Unorm` LUT into a `Thin1DThin` (tile mode `13`) staging image, waits for `EventWriteEop`, and runs `sce::GpuAddress::detileSurface` (`0x11ccd88`) on the CPU. Because `TextureCache::FindTexture` only queued linear (or `width <= 8`) storage images for readback, the CPU detiled zeros and cross-faded the 3D LUT from `255 → 0`. Queueing small single-mip 32-bpp tiled storage images (`width > 8 && width <= 128 && height <= 128 && guest_size <= 65536`) and re-tiling them on download via `TileManager::TileImage` fixed 3D rendering completely.
 5. **FaceGen black/purple face, missing hair, empty Character Creator, and face vertex explosions (`gpu/shim/core/emulator_settings.h`, `src/loader.c`, `src/loader_aot.c`, `gpu/shadps4/video_core/texture_cache/texture_cache.cpp`):** DS2's FaceGen middleware writes morphed head/face/hair vertex buffers and face textures (`256×256 R8G8B8A8Unorm` + `64×64`/`128×128` multi-mip `R16G16B16A16Uint`/`R32G32B32A32Uint` BC bakes) via GPU compute and reads them back on `FaceGenManager::Thread`. With `GetReadbacksMode()` hardcoded to `GpuReadbacksMode::Relaxed`, `RegionManager::Mark` skipped arming read-protection on GPU-modified buffers, so CPU reads returned stale/zeroed data on both the Windows x64 oracle and Android ARM64. Switching the default to `GpuReadbacksMode::Precise` (override: `DCP_READBACKS_RELAXED=1`), disabling `DcpToggle::ParallelCopies` (`0x20000` -> default mask `0x2000020010ULL`) to prevent `dcp:Copy` worker threads from deadlocking on GPU-protected readback pages while `BufferCache` holds its mutex, and extending `RecordImageDownload`/`small_tiled_readback` to multi-mip tiled FaceGen storage images restored full player face skin, hair, and clean geometry with zero vertex explosions.
+
+## Lost Bastille invasion spike
+
+On CUSA01589 1.02, map `m10_16_00_00` includes the pier where the player arrives from No-Man's Wharf. Relocating the first Forlorn trigger and spawn points to the pier produced an immediate return message. The cause of the dismissal is unconfirmed. Moving a disposable character to the original trigger instead produced the native invasion announcement, red effect, pursuit and melee attacks on Windows.
+
+The map's EzState event group 4017000 calls the Forlorn lottery (2147483510). The fixture takes the successful branch and limits the draw to zone one. The native spawn preset (2147483505) still checks the area around point 80000000 and uses generator 932. Defeat tracking is in 4017010. No generator, trigger volume or AI files are replaced. Equipment comes from NpcPlayerStatusParam rows 6940 and 6950 and the English name from the corresponding NPC menu entries.
+
+Two isolated runs produced the named invasion. The longer run showed a named enemy health bar, melee knockdowns, player death and phantom dismissal. Other enemies were also active. Victory rewards, fog barriers and the next natural roll were not tested.
+
+### Reproduce on Windows
+
+Use an English slot-one save already in the Lost Bastille and a **fresh** output name. The tool checks the [stock inputs](hashes.md), copies the profile's savedata and optional caches under `build/`, and changes only the copy. It places the character on the rampart. Keep that profile disposable because the game autosaves and may advance Forlorn progression.
+
+```powershell
+python -I tools/bastille_invasion.py game/prepared/CUSA01589-1.02 "path/to/source-user-directory" bastille-test
+$env:DCP_BASTILLE_SPIKE = '1'
+$env:DCP_VIRTUAL_ONLINE = '1'
+build/cmake/clang64/bin/ds2-loader.exe --no-launcher --user build/bastille-test/user
+```
+
+Run in a fresh shell and close it after testing. Load slot one and wait on the rampart. The game should announce Onion Knight and spawn a hostile red phantom. The fixture restricts overrides to the three listed inputs. Normal launches ignore them unless both switches are enabled. This test does not establish random encounter rates, repeatability in one playthrough, or progression safety.

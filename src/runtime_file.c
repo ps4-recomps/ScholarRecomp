@@ -77,9 +77,12 @@ void runtime_file_unmount(const char *guest) {
     pthread_mutex_unlock(&lock);
 }
 static char user_root[512]="user";
+static int bastille_spike;
 const char *runtime_file_user_dir(void) { return user_root; }
 void runtime_file_configure(const char *app0,const char *user) {
     char path[600];
+    const char *spike = getenv("DCP_BASTILLE_SPIKE");
+    bastille_spike = spike && !strcmp(spike, "1");
     snprintf(user_root,sizeof(user_root),"%s",user);
     runtime_file_mount("/app0",app0);
     runtime_file_mount("/hostapp",app0);
@@ -172,6 +175,26 @@ static int translate(const char *guest,char *out,size_t size) {
                     strcpy(out, cand);
                     return 0;
                 }
+            }
+        }
+    }
+    /* Explicit developer fixture only. Do not probe a parallel file tree during normal play. */
+    if (bastille_spike && !result && is_app0 && user_root[0] && runtime_vonline_enabled() &&
+        (!strcmp(buffer + best, "/regulation.bnd.dcx") ||
+         !strcmp(buffer + best, "/menu/text/english/npcmenu.fmg") ||
+         !strcmp(buffer + best, "/ezstate/event_m10_16_00_00.esd"))) {
+        char cand[1024];
+        int n = snprintf(cand, sizeof(cand), "%s/vonline_override%s", user_root, buffer + best);
+        if (n > 0 && (size_t)n < sizeof(cand)) {
+#ifndef _WIN32
+            size_t cand_root = strlen(user_root) + strlen("/vonline_override");
+            match_case(cand, cand_root);
+#endif
+            HostStat st;
+            if (host_stat(cand, &st) == 0 && S_ISREG(st.st_mode) && strlen(cand) < size) {
+                printf("VOnline: using file override %s\n", buffer + best);
+                strcpy(out, cand);
+                return 0;
             }
         }
     }

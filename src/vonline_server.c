@@ -4,6 +4,7 @@
 #include "vonline_crypto.h"
 #include "vonline_ghosts.h"
 #include "vonline_messages.h"
+#include "vonline_world.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -95,6 +96,14 @@ static void pb_put_field_str(PbBuf *b, uint32_t fnum, const char *s) {
     pb_put_field_bytes(b, fnum, s, strlen(s));
 }
 
+static void pb_put_group_start(PbBuf *b, uint32_t fnum) {
+    pb_put_varint(b, ((uint64_t)fnum << 3) | 3u);
+}
+
+static void pb_put_group_end(PbBuf *b, uint32_t fnum) {
+    pb_put_varint(b, ((uint64_t)fnum << 3) | 4u);
+}
+
 typedef struct {
     const uint8_t *p;
     size_t         len;
@@ -135,6 +144,24 @@ static int pb_rd_next(PbRd *r, uint32_t *fnum, uint32_t *wtype,
     } else if (*wtype == 1) {
         if (r->off + 8 > r->len) return 0;
         r->off += 8;
+        return 1;
+    } else if (*wtype == 3) {
+        /* Skip protobuf group until matching END_GROUP (wire type 4). */
+        unsigned depth = 1;
+        while (depth > 0 && r->off < r->len) {
+            uint64_t gtag = 0;
+            if (!pb_rd_varint(r, &gtag)) return 0;
+            uint32_t gwt = (uint32_t)(gtag & 7u);
+            if (gwt == 3) ++depth;
+            else if (gwt == 4) --depth;
+            else if (gwt == 0) { uint64_t dummy = 0; if (!pb_rd_varint(r, &dummy)) return 0; }
+            else if (gwt == 2) { uint64_t gln = 0; if (!pb_rd_varint(r, &gln) || r->off + gln > r->len) return 0; r->off += (size_t)gln; }
+            else if (gwt == 5) { if (r->off + 4 > r->len) return 0; r->off += 4; }
+            else if (gwt == 1) { if (r->off + 8 > r->len) return 0; r->off += 8; }
+            else return 0;
+        }
+        return 1;
+    } else if (*wtype == 4) {
         return 1;
     }
     return 0;
@@ -722,8 +749,150 @@ static void udp_handle_message(UdpSession *s, const uint8_t *data, size_t len, u
             pb_put_field_bytes(&out, 4, "", 0);
         }
         udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
+    } else if (mtype == 0x03B8u) { /* RequestUpdatePlayerStatus */
+        /* Field 1: Frpg2PlayerData.AllStatus -> Field 2: PlayerStatus */
+        PbRd rd = {pb, pb_len, 0};
+        uint32_t fn, wt; uint64_t uv; const uint8_t *bv; size_t bl;
+        while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
+            if (fn == 1 && wt == 2) {
+                PbRd ard = {bv, bl, 0};
+                uint32_t afn, awt; uint64_t auv; const uint8_t *abv; size_t abl;
+                while (pb_rd_next(&ard, &afn, &awt, &auv, &abv, &abl)) {
+                    if (afn == 2 && awt == 2) {
+                        char cname[64];
+                        cname[0] = '\0';
+                        uint32_t sflags = 0, cov = 0, sin_lv = 0, lv = 0, sm = 0;
+                        PbRd prd = {abv, abl, 0};
+                        uint32_t pfn, pwt; uint64_t puv; const uint8_t *pbv; size_t pbl;
+                        while (pb_rd_next(&prd, &pfn, &pwt, &puv, &pbv, &pbl)) {
+                            if (pfn == 1 && pwt == 2 && pbl > 0) {
+                                size_t cl = pbl < sizeof(cname) - 1 ? pbl : sizeof(cname) - 1;
+                                memcpy(cname, pbv, cl);
+                                cname[cl] = '\0';
+                            } else if (pfn == 3 && pwt == 0) {
+                                cov = (uint32_t)puv;
+                                sflags |= VOW_STATUS_COVENANT;
+                            } else if (pfn == 6 && pwt == 0) {
+                                sin_lv = (uint32_t)puv;
+                                sflags |= VOW_STATUS_SINNER;
+                            } else if (pfn == 15 && pwt == 0) {
+                                lv = (uint32_t)puv;
+                                sflags |= VOW_STATUS_LEVEL;
+                            } else if (pfn == 19 && pwt == 0) {
+                                sm = (uint32_t)puv;
+                                sflags |= VOW_STATUS_SOUL_TOTAL;
+                            }
+                        }
+                        if (cname[0] || sflags) {
+                            vonline_world_update_player_status(cname, sflags, cov, sin_lv, lv, sm);
+                            if (trace_on) {
+                                printf("VOnline: status flags=0x%x name='%s' cov=%u sin=%u lv=%u sm=%u\n",
+                                       sflags, cname, vonline_world_covenant(), vonline_world_sinner_level(),
+                                       vonline_world_player_level(), vonline_world_soul_total());
+                                fflush(stdout);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
+    } else if (mtype == 0x03EFu) { /* RequestNotifyRingBell */
+        if (trace_on) { printf("VOnline: Belfry bell rung\n"); fflush(stdout); }
+        udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
+    } else if (mtype == 0x03F0u) { /* RequestGetTotalDeathCount */
+        uint64_t total = vonline_world_total_deaths();
+        pb_put_field_varint(&out, 1, total);
+        printf("VOnline: served worldwide death count = %llu\n", (unsigned long long)total);
+        udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
+    } else if (mtype == 0x03F1u) { /* RequestNotifyDeath */
+        vonline_world_record_deaths(1ULL);
+        udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
+    } else if (mtype == 0x03F2u) { /* RequestNotifyOfflineDeathCount */
+        uint64_t delta = 0;
+        PbRd rd = {pb, pb_len, 0};
+        uint32_t fn, wt; uint64_t uv; const uint8_t *bv; size_t bl;
+        while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
+            if (fn == 1 && wt == 0) delta = uv;
+        }
+        vonline_world_record_deaths(delta);
+        udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
+    } else if (mtype == 0x03F3u) { /* RequestRegisterPowerStoneData */
+        uint32_t cid = s->char_id, score = 0;
+        const uint8_t *adata = NULL; size_t alen = 0;
+        PbRd rd = {pb, pb_len, 0};
+        uint32_t fn, wt; uint64_t uv; const uint8_t *bv; size_t bl;
+        while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
+            if (fn == 1 && wt == 0) cid = (uint32_t)uv;
+            else if (fn == 2 && wt == 0) score = (uint32_t)uv;
+            else if (fn == 3 && wt == 2) { adata = bv; alen = bl; }
+        }
+        vonline_world_register_power_stone(cid, score, adata, alen);
+        printf("VOnline: registered Victors' Stone score=%u (char=%u, %zu B)\n", score, cid, alen);
+        udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
+    } else if (mtype == 0x03F4u) { /* RequestGetPowerStoneRanking */
+        uint32_t base_seq = 1, count = 20;
+        PbRd rd = {pb, pb_len, 0};
+        uint32_t fn, wt; uint64_t uv; const uint8_t *bv; size_t bl;
+        while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
+            if (fn == 1 && wt == 0) base_seq = (uint32_t)uv;
+            else if (fn == 2 && wt == 0) count = (uint32_t)uv;
+        }
+        if (count > 20u) count = 20u;
+        VOnlinePowerStoneEntry rows[20];
+        size_t n = vonline_world_power_stone_ranking(base_seq, count, rows, 20u);
+        for (size_t i = 0; i < n; ++i) {
+            uint8_t eb[640];
+            PbBuf ent = {eb, 0, sizeof(eb)};
+            pb_put_field_varint(&ent, 1, rows[i].player_id);
+            pb_put_field_varint(&ent, 2, rows[i].character_id);
+            pb_put_field_varint(&ent, 3, rows[i].seq);
+            pb_put_field_varint(&ent, 4, rows[i].rank);
+            pb_put_field_varint(&ent, 5, rows[i].score);
+            pb_put_field_bytes(&ent, 6, rows[i].append_data, rows[i].append_len);
+            pb_put_field_bytes(&out, 1, ent.buf, ent.len);
+        }
+        printf("VOnline: served %zu Victors' Stone ranking row(s) (base_seq=%u)\n", n, base_seq);
+        udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
+    } else if (mtype == 0x03F5u) { /* RequestGetPowerStoneMyRanking */
+        uint32_t cid = s->char_id;
+        PbRd rd = {pb, pb_len, 0};
+        uint32_t fn, wt; uint64_t uv; const uint8_t *bv; size_t bl;
+        while (pb_rd_next(&rd, &fn, &wt, &uv, &bv, &bl)) {
+            if (fn == 1 && wt == 0) cid = (uint32_t)uv;
+        }
+        VOnlinePowerStoneEntry me;
+        if (vonline_world_power_stone_my_ranking(cid, &me)) {
+            uint8_t eb[640];
+            PbBuf ent = {eb, 0, sizeof(eb)};
+            pb_put_field_varint(&ent, 1, me.player_id);
+            pb_put_field_varint(&ent, 2, me.character_id);
+            pb_put_field_varint(&ent, 3, me.seq);
+            pb_put_field_varint(&ent, 4, me.rank);
+            pb_put_field_varint(&ent, 5, me.score);
+            pb_put_field_bytes(&ent, 6, me.append_data, me.append_len);
+            pb_put_field_bytes(&out, 1, ent.buf, ent.len);
+        }
+        udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
+    } else if (mtype == 0x03F8u) { /* RequestGetPowerStoneRankingRecordCount */
+        uint32_t cnt = vonline_world_power_stone_count();
+        pb_put_field_varint(&out, 1, cnt);
+        udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
+    } else if (mtype == 0x03FAu) { /* RequestGetRightMatchingArea */
+        VOnlineAreaActivity areas_act[6];
+        size_t n = vonline_world_matching_areas(dcpgpu_vonline_covenants(), areas_act, 6u);
+        for (size_t i = 0; i < n; ++i) {
+            /* WireFormatLite::WriteGroup(1): repeated group Area_info = 1 */
+            pb_put_group_start(&out, 1);
+            pb_put_field_varint(&out, 1, areas_act[i].area_id);
+            pb_put_field_varint(&out, 2, areas_act[i].count);
+            pb_put_group_end(&out, 1);
+        }
+        printf("VOnline: served %zu active bonfire warp area(s) (SM=%u)\n",
+               n, vonline_world_soul_total());
+        udp_send_reliable(s, 0, midx, out.buf, out.len, ack_seq, 1);
     } else {
-        /* Empty response so client never stalls (covers 0x0397, 0x03FA, 0x03B8, 0x03A8, etc.) */
+        /* Empty response so client never stalls (covers 0x0397, 0x03A8, etc.) */
         udp_send_reliable(s, 0, midx, NULL, 0, ack_seq, 1);
     }
 }
@@ -923,6 +1092,7 @@ int vonline_server_start(const char *user_dir, uint16_t *out_login_port) {
     vo_mutex_init(&g_auth_lock);
     vonline_messages_init(user_dir);
     vonline_ghosts_init(user_dir);
+    vonline_world_init(user_dir);
 
     g_login_srv = bind_loopback(SOCK_STREAM, &g_login_port);
     g_auth_srv  = bind_loopback(SOCK_STREAM, &g_auth_port);

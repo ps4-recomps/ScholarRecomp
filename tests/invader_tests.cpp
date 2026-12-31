@@ -2,6 +2,7 @@
 // This test only reads the local files, and does not execute guest code.
 #include "vonline_invaders.h"
 #include "vonline_fashion.h"
+#include "vonline_world.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -461,8 +462,98 @@ int main(int argc, char** argv) {
         auto reg16 = read_file("param/generatorregistparam_m10_16_00_00.param");
         CHECK(row_at(reg16, 99999994u) && row_at(reg16, 99999996u) && row_at(reg16, 99999997u) &&
               row_at(reg16, 99999998u) && row_at(reg16, 99999999u));
+
+        // Wave 4a: Undead Purgatory (m10_29) Brotherhood of Blood Arena HQ has Red + Dragon duel signs,
+        // while keeping friendly co-op signs restricted to the 19 co-op maps.
+        auto gen29 = read_file("param/generatorparam_m10_29_00_00.param");
+        auto reg29 = read_file("param/generatorregistparam_m10_29_00_00.param");
+        CHECK(!row_at(gen29, 9800));
+        CHECK(row_at(gen29, 9850) && get(gen29, row_at(gen29, 9850) + 8) == 99999200u);
+        CHECK(row_at(gen29, 9851) && get(gen29, row_at(gen29, 9851) + 8) == 99999201u);
+        CHECK(row_at(reg29, 99999200u) && row_at(reg29, 99999201u));
     }
     puts("PASS: Wave 3 duel signs (Red + Dragon), covenants (Arbiters, Blood Aura, Bell Keepers, Rat King), 320-persona full stack");
+
+    // Wave 4b: World telemetry, Bonfire Warp Activity, Worldwide Deaths, Victors' Stone, & Sin-aware Arbiters.
+    {
+        auto tmp_dir = std::filesystem::temp_directory_path() / "ds2_vonline_world_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir, ec);
+        const auto dir_str = tmp_dir.string();
+
+        vonline_world_init(dir_str.c_str());
+        const uint64_t d0 = vonline_world_total_deaths();
+        CHECK(d0 >= 412847209ULL);
+        vonline_world_record_deaths(7ULL);
+        CHECK(vonline_world_total_deaths() >= d0 + 7ULL);
+
+        // Player status & Soul Memory tier bonfire activity (including partial-delta preservation)
+        constexpr uint32_t kAllStatus = VOW_STATUS_COVENANT | VOW_STATUS_SINNER |
+                                        VOW_STATUS_LEVEL | VOW_STATUS_SOUL_TOTAL;
+        vonline_world_update_player_status("AshenHero", kAllStatus, 4u, 2u, 125u, 1200000u);
+        vonline_world_update_player_status("", 0u, 0u, 0u, 0u, 0u); // empty delta must not clear fields
+        CHECK(vonline_world_covenant() == 4u);
+        CHECK(vonline_world_sinner_level() == 2u);
+        CHECK(vonline_world_player_level() == 125u);
+        CHECK(vonline_world_soul_total() == 1200000u);
+
+        VOnlineAreaActivity acts[6];
+        size_t n_late = vonline_world_matching_areas(0, acts, 6);
+        CHECK(n_late == 5);
+        bool has_late = false;
+        for (size_t i = 0; i < n_late; ++i) {
+            CHECK(acts[i].area_id >= 10020000u && acts[i].count > 0u);
+            if (acts[i].area_id == 20210000u || acts[i].area_id == 20100000u || acts[i].area_id == 20110000u)
+                has_late = true;
+        }
+        CHECK(has_late);
+
+        size_t n_cov = vonline_world_matching_areas(1, acts, 6);
+        CHECK(n_cov == 5);
+        CHECK(acts[0].area_id == 10160000u || acts[0].area_id == 10190000u ||
+              acts[0].area_id == 10330000u || acts[0].area_id == 10340000u);
+
+        // Victors' Stone leaderboard registration, sorting & persistence
+        CHECK(vonline_world_power_stone_count() == 50u);
+        const uint8_t sample_app[16] = {'A', 0, 's', 0, 'h', 0, 'e', 0, 'n', 0, 0, 0, 0, 0, 0, 0};
+        vonline_world_register_power_stone(3u, 200u, sample_app, sizeof(sample_app));
+        CHECK(vonline_world_power_stone_count() == 51u);
+        VOnlinePowerStoneEntry me{};
+        CHECK(vonline_world_power_stone_my_ranking(3u, &me));
+        CHECK(me.player_id == 1u && me.score == 200u && me.rank == 9u && me.append_len == 16u);
+        VOnlinePowerStoneEntry top10[10];
+        CHECK(vonline_world_power_stone_ranking(1u, 10u, top10, 10u) == 10u);
+        CHECK(top10[0].score == 342u && top10[0].rank == 1u);
+        CHECK(top10[8].player_id == 1u && top10[8].score == 200u);
+
+        // Reload from disk and verify persistence
+        vonline_world_init(dir_str.c_str());
+        CHECK(vonline_world_sinner_level() == 2u && vonline_world_soul_total() == 1200000u);
+        CHECK(vonline_world_power_stone_count() == 51u);
+        CHECK(vonline_world_total_deaths() >= d0 + 7ULL);
+
+        // Sin-aware Arbiter weighting: Wretch (sin=2, 60%) vs Innocent (sin=0, 15%)
+        invader_configure(argv[1], 100);
+        CHECK(invader_prepare_covenants(argv[1]));
+        unsigned arbiters_wretch = 0, arbiters_innocent = 0;
+        vonline_world_update_player_status("WretchTest", kAllStatus, 6u, 2u, 150u, 2000000u);
+        for (int k = 0; k < 400; ++k) {
+            auto gen = read_file("param/generatorparam_m10_16_00_00.param");
+            if (get(gen, row_at(gen, 9998) + 8) == 99999996u) ++arbiters_wretch;
+        }
+        vonline_world_update_player_status("PureTest", kAllStatus, 4u, 0u, 50u, 100000u);
+        for (int k = 0; k < 400; ++k) {
+            auto gen = read_file("param/generatorparam_m10_16_00_00.param");
+            if (get(gen, row_at(gen, 9998) + 8) == 99999996u) ++arbiters_innocent;
+        }
+        CHECK(arbiters_wretch >= 190 && arbiters_wretch <= 290);
+        CHECK(arbiters_innocent >= 25 && arbiters_innocent <= 100);
+        CHECK(arbiters_wretch > arbiters_innocent * 2);
+
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
+    puts("PASS: Wave 4 world telemetry, bonfire activity, worldwide deaths, Victors' Stone, Sin-aware Arbiters, m10_29 Arena duels");
 
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));

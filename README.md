@@ -41,7 +41,7 @@ The game stays single-player. Virtual Online runs on your device at `127.0.0.1` 
 | [Virtual Duel Signs](#virtual-duel-signs) | Off | On restart, with Virtual Online enabled |
 | [Virtual Covenants](#virtual-covenants) | Off | On restart, with Virtual Online enabled |
 
-Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
+Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings, death replays, worldwide death tally, and Victors' Stone rank stay in your user folder (`vonline_*.bin`). While Virtual Online is active, the bonfire **Travel** menu displays dynamic **orange borders** around active Soul Memory / covenant hotspots (`0x03fa`), the Majula Far Fire obelisk tracks **Worldwide Deaths** (`0x03f0`), and the Majula **Victors' Stone** serves a 50-champion Company of Champions leaderboard with live player registration (`0x03f3`–`0x03f8`).
 
 ### Virtual Invaders
 
@@ -79,14 +79,14 @@ All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgrade
 
 On Windows, Linux / Steam Deck, and Android, enable **Virtual Online** in **Gameplay** and set **Virtual Duel Signs** to **Red Signs**, **Dragon Eye**, or **Both**, then restart. You can leave Virtual Invaders off.
 
-Look near bonfires across the 19 supported areas for glowing crimson Red Sign Soapstone signs (`role 7`, `"Touch Summon Sign"`) and Dragon Eye remnants (`role 13`, `"Touch dragon remnants"`), placed along the bonfire approach arc (`±65°` at `1.85 m`, clear of friendly co-op signs). Touch a sign to preview the duelist and confirm to summon an area-scaled hostile PvP opponent across four progression tiers (64 personas total). Defeating a Red duelist drops a **Token of Spite + Cracked Red Eye Orb** (`ItemLot 84700000`), and defeating a Dragon spirit drops a **Dragon Scale** (`ItemLot 99991000`).
+Look near bonfires across the 20 supported areas (including Undead Purgatory and Cathedral of Blue) for glowing crimson Red Sign Soapstone signs (`role 7`, `"Touch Summon Sign"`) and Dragon Eye remnants (`role 13`, `"Touch dragon remnants"`), placed along the bonfire approach arc (`±65°` at `1.85 m`, clear of friendly co-op signs). Touch a sign to preview the duelist and confirm to summon an area-scaled hostile PvP opponent across four progression tiers (64 personas total). Defeating a Red duelist drops a **Token of Spite + Cracked Red Eye Orb** (`ItemLot 84700000`), and defeating a Dragon spirit drops a **Dragon Scale** (`ItemLot 99991000`).
 
 ### Virtual Covenants
 
 Enable **Virtual Online** and turn on **Virtual Covenants** in **Gameplay**, then restart.
 
 - **Territory Guardians (works even with Virtual Invaders off):** Spawns randomized Bell Keeper grey spirits (`role 11`, dropping **Titanite Chunk** + Twinkling Titanite / Petrified Dragon Bone / Titanite Slab via `ItemLot 99991002`) in **Belfry Luna** and **Belfry Sol**, and Rat King grey guardians (`role 12`, dropping **Rat Tail + Pharros' Lockstone** via `ItemLot 99991001`) in **Doors of Pharros** and **Grave of Saints**, via private cloned generators (`9994`/`9995`) without modifying stock encounters.
-- **Invader Factions (when Virtual Invaders is also enabled):** Mixes **Blue Sentinel Arbiters** (`role 6`, dropping **Token of Fidelity + Cracked Blue Eye Orb** via `ItemLot 84710000`) and **Brotherhood of Blood Aura** invaders (`role 10`, Rank-2 neon-red aura, dropping **Token of Spite + Cracked Red Eye Orb** via `ItemLot 84700000`) into the 15-map Virtual Invaders pool alongside standard Dark Spirits (`role 8`, dropping **Human Effigy + Awestone** via `ItemLot 99991003`). [Technical details and verification](docs/01-research.md#virtual-duel-signs--virtual-covenants-wave-3).
+- **Invader Factions (when Virtual Invaders is also enabled):** Mixes **Blue Sentinel Arbiters** (`role 6`, dropping **Token of Fidelity + Cracked Blue Eye Orb** via `ItemLot 84710000`) and **Brotherhood of Blood Aura** invaders (`role 10`, Rank-2 neon-red aura, dropping **Token of Spite + Cracked Red Eye Orb** via `ItemLot 84700000`) into the 15-map Virtual Invaders pool alongside standard Dark Spirits (`role 8`, dropping **Human Effigy + Awestone** via `ItemLot 99991003`). Blue Sentinel Arbiter frequency scales automatically from your live in-game **Sin** level (`0x03b8` telemetry: `15%` innocent, `40%` Sinner, `60%` Wretch). [Technical details and verification](docs/01-research.md#virtual-duel-signs--virtual-covenants-wave-3).
 
 ## Building from Source
 
@@ -106,7 +106,7 @@ Enable **Virtual Online** and turn on **Virtual Covenants** in **Gameplay**, the
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Pluggable execution architecture (native x86-64 oracle + AOT ARM64 static lifter), PAL, and GPU strategy |
 | [docs/03-plan.md](docs/03-plan.md) | Phased roadmap and completed milestones |
-| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D15`) |
+| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D16`) |
 | [docs/01-research.md](docs/01-research.md) | Binary inventory, supported invasion maps and test procedures |
 | [docs/hashes.md](docs/hashes.md) | Expected input package and extracted binary SHA-256 hashes |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Upstream lineage and third-party attributions |

@@ -115,7 +115,7 @@ unsigned map_sign_tier(std::string_view map_code) {
     if (map_code == "10_15" || map_code == "20_10" || map_code == "20_11" ||
         map_code == "20_21" || map_code == "20_24") return 2; // Late game
     if (map_code == "10_14" || map_code == "10_17" || map_code == "10_19" ||
-        map_code == "10_27" || map_code == "10_32") return 1; // Mid game
+        map_code == "10_27" || map_code == "10_29" || map_code == "10_32") return 1; // Mid game
     return 0; // Early game (10_10, 10_16, 10_18, 10_23, 10_25, 10_31)
 }
 
@@ -200,9 +200,11 @@ struct SignBuilder {
         put(duel_registration, 8, 820004u);
     }
 
-    template <class S> unsigned add(S& session, const std::string& map_code, unsigned* out_duels = nullptr) {
+    template <class S> unsigned add(S& session, const std::string& map_code,
+                                    unsigned* out_duels = nullptr, bool friendly_allowed = true) {
         const std::string name = "m" + map_code + "_00_00";
-        auto sites = mode ? sign_sites(session.game, name, fires, doors, mode) : std::vector<SignSite>{};
+        auto sites = (friendly_allowed && mode) ? sign_sites(session.game, name, fires, doors, mode)
+                                                : std::vector<SignSite>{};
         auto duel_bonfires = duels ? sign_sites(session.game, name, fires, doors, 1) : std::vector<SignSite>{};
         if (sites.empty() && duel_bonfires.empty()) return 0;
         require(sites.size() <= sign_per_tier - 1);

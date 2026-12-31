@@ -324,6 +324,10 @@ extern "C" int dcpgpu_vonline_bloodstains(void) {
     return DcpSettings::Get().virtual_online_bloodstains.load(std::memory_order_relaxed) ? 1 : 0;
 }
 
+extern "C" int dcpgpu_vonline_covenants(void) {
+    return DcpSettings::Get().virtual_covenants.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
 extern "C" int dcpgpu_button_prompts(void) {
     return DcpSettings::Get().button_prompts.load(std::memory_order_relaxed);
 }

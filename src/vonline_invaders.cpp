@@ -2,6 +2,7 @@
 // All edits live in memory; stock Forlorn generators, registrations, and progression stay intact.
 #include "vonline_invaders.h"
 #include "vonline_fashion.h"
+#include "vonline_world.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -977,17 +978,23 @@ struct Session {
             if (!std::strcmp(env, "blood")) return blood_reg;
             if (!std::strcmp(env, "red")) return invader_reg;
         }
+        unsigned sin_level = vonline_world_sinner_level();
+        if (const char* senv = std::getenv("DCP_SINNER_LEVEL"); senv && *senv) {
+            sin_level = static_cast<unsigned>(std::strtoul(senv, nullptr, 10));
+        }
+        const unsigned arbiter_pct = (sin_level >= 2u) ? 60u : (sin_level == 1u ? 40u : 15u);
+        const unsigned blood_pct = (sin_level >= 2u) ? 20u : (sin_level == 1u ? 25u : 30u);
         const unsigned r = std::uniform_int_distribution<unsigned>(0, 99)(covenants_rng);
         unsigned chosen = invader_reg;
         const char* kind = "Dark Spirit";
-        if (r < 30) {
+        if (r < arbiter_pct) {
             chosen = arbiter_reg;
             kind = "Blue Arbiter";
-        } else if (r < 55) {
+        } else if (r < arbiter_pct + blood_pct) {
             chosen = blood_reg;
             kind = "Blood Aura";
         }
-        std::printf("Covenants: m%s invader flavor %s\n", map_code, kind);
+        std::printf("Covenants: m%s invader flavor %s (sin=%u)\n", map_code, kind, sin_level);
         return chosen;
     }
 
@@ -1176,9 +1183,10 @@ int invader_prepare_signs(const char* app0, int mode, int gold, int duels) {
         unsigned total_friendly = 0, total_duels = 0;
         for (auto map :
              {"10_10", "10_14", "10_15", "10_16", "10_17", "10_18", "10_19", "10_23", "10_25", "10_27",
-              "10_31", "10_32", "20_10", "20_11", "20_21", "20_24", "50_35", "50_36", "50_37"}) {
+              "10_29", "10_31", "10_32", "20_10", "20_11", "20_21", "20_24", "50_35", "50_36", "50_37"}) {
+            const bool friendly_ok = std::strcmp(map, "10_29") != 0;
             try {
-                total_friendly += builder.add(s, map, &total_duels);
+                total_friendly += builder.add(s, map, &total_duels, friendly_ok);
             } catch (...) {
                 std::fprintf(stderr, "Signs: map %s failed validation\n", map);
                 throw;

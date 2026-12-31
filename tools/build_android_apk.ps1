@@ -119,6 +119,7 @@ $RuntimeCSources = @(
     "src\vonline_ghosts.c",
     "src\vonline_messages.c",
     "src\vonline_server.c",
+    "src\vonline_world.c",
     "src\runtime_pad.c",
     "src\runtime_rtc.c",
     "src\runtime_rwlock.c",

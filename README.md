@@ -20,7 +20,7 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
 - **Live Upscaling & Frame Pacing (`Insert` or `R3 + L2`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
-- **[Virtual Online](#virtual-online)** adds local messages, ghosts, bloodstains, **Virtual Invaders**, **[Virtual Blue Sentinels](#virtual-blue-sentinels)**, and **[Virtual Summon Signs](#virtual-summon-signs)** across Windows, Linux / Steam Deck, and Android.
+- **[Virtual Online](#virtual-online)** adds local messages, ghosts, bloodstains, **Virtual Invaders**, **[Virtual Blue Sentinels](#virtual-blue-sentinels)**, **[Virtual Summon Signs](#virtual-summon-signs)**, **[Virtual Duel Signs](#virtual-duel-signs)** (Red Sign Soapstone & Dragon Eye), and **[Virtual Covenants](#virtual-covenants)** (Blue Sentinel Arbiters, Brotherhood of Blood Aura invaders, Bell Keepers, and Rat King guardians with native covenant reward drops) across Windows, Linux / Steam Deck, and Android.
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
 
 ## Virtual Online
@@ -38,6 +38,8 @@ The game stays single-player. Virtual Online runs on your device at `127.0.0.1` 
 | Sentinel summon chance | 100% | On restart |
 | [Virtual Summon Signs](#virtual-summon-signs) | Off | On restart, with Virtual Online enabled |
 | Gold phantom chance | 50% | On restart, with Virtual Summon Signs enabled |
+| [Virtual Duel Signs](#virtual-duel-signs) | Off | On restart, with Virtual Online enabled |
+| [Virtual Covenants](#virtual-covenants) | Off | On restart, with Virtual Online enabled |
 
 Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
 
@@ -71,7 +73,20 @@ On Windows, Linux / Steam Deck, and Android, enable Virtual Online and Virtual I
 
 Set **Sentinel summon chance** to **25%, 50%, 75% or 100%** and restart. This roll is separate from invasion frequency. With both settings at 50%, roughly one in four map loads will pass both rolls.
 
-All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgraded SotFS co-op human AI. If a red phantom is still present after eight seconds, an eligible defender arrives with a randomized name and archetype loadout. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
+All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgraded SotFS co-op human AI. If a red phantom (standard Dark Spirit or Brotherhood of Blood Aura invader) is still present after eight seconds, an eligible defender arrives with a randomized name and archetype loadout. Voluntary duelists, Blue Arbiters, Bell Keepers, and Rat King guardians do not summon Way of Blue defenders, matching original DS2 rules. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
+
+### Virtual Duel Signs
+
+On Windows, Linux / Steam Deck, and Android, enable **Virtual Online** in **Gameplay** and set **Virtual Duel Signs** to **Red Signs**, **Dragon Eye**, or **Both**, then restart. You can leave Virtual Invaders off.
+
+Look near bonfires across the 19 supported areas for glowing crimson Red Sign Soapstone signs (`role 7`, `"Touch Summon Sign"`) and Dragon Eye remnants (`role 13`, `"Touch dragon remnants"`), placed along the bonfire approach arc (`±65°` at `1.85 m`, clear of friendly co-op signs). Touch a sign to preview the duelist and confirm to summon an area-scaled hostile PvP opponent across four progression tiers (64 personas total). Defeating a Red duelist drops a **Token of Spite + Cracked Red Eye Orb** (`ItemLot 84700000`), and defeating a Dragon spirit drops a **Dragon Scale** (`ItemLot 99991000`).
+
+### Virtual Covenants
+
+Enable **Virtual Online** and turn on **Virtual Covenants** in **Gameplay**, then restart.
+
+- **Territory Guardians (works even with Virtual Invaders off):** Spawns randomized Bell Keeper grey spirits (`role 11`, dropping **Titanite Chunk** + Twinkling Titanite / Petrified Dragon Bone / Titanite Slab via `ItemLot 99991002`) in **Belfry Luna** and **Belfry Sol**, and Rat King grey guardians (`role 12`, dropping **Rat Tail + Pharros' Lockstone** via `ItemLot 99991001`) in **Doors of Pharros** and **Grave of Saints**, via private cloned generators (`9994`/`9995`) without modifying stock encounters.
+- **Invader Factions (when Virtual Invaders is also enabled):** Mixes **Blue Sentinel Arbiters** (`role 6`, dropping **Token of Fidelity + Cracked Blue Eye Orb** via `ItemLot 84710000`) and **Brotherhood of Blood Aura** invaders (`role 10`, Rank-2 neon-red aura, dropping **Token of Spite + Cracked Red Eye Orb** via `ItemLot 84700000`) into the 15-map Virtual Invaders pool alongside standard Dark Spirits (`role 8`, dropping **Human Effigy + Awestone** via `ItemLot 99991003`). [Technical details and verification](docs/01-research.md#virtual-duel-signs--virtual-covenants-wave-3).
 
 ## Building from Source
 
@@ -91,7 +106,7 @@ All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgrade
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Pluggable execution architecture (native x86-64 oracle + AOT ARM64 static lifter), PAL, and GPU strategy |
 | [docs/03-plan.md](docs/03-plan.md) | Phased roadmap and completed milestones |
-| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D14`) |
+| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D15`) |
 | [docs/01-research.md](docs/01-research.md) | Binary inventory, supported invasion maps and test procedures |
 | [docs/hashes.md](docs/hashes.md) | Expected input package and extracted binary SHA-256 hashes |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Upstream lineage and third-party attributions |

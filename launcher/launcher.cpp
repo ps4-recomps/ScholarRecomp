@@ -974,6 +974,10 @@ private:
                   kSentinelModeKey, "0", {{"0", "Off"}, {"1", "Always"}, {"2", "Way of Blue"}}, 3);
         ui.Choice("Sentinel summon chance", "Chance for a defender to assist during an eligible invasion.",
                   kSentinelChanceKey, "100", {{"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}}, 4);
+        ui.Choice("Virtual Duel Signs", "Adds hostile Red Sign Soapstone and Dragon Eye duel signs near bonfires for 1v1 duels and covenant rewards (Token of Spite / Dragon Scale). Requires Virtual Online.",
+                  kDuelSignModeKey, "0", {{"0", "Off"}, {"1", "Red Signs"}, {"2", "Dragon Eyes"}, {"3", "Both"}}, 4);
+        ui.Toggle("Virtual Covenant Encounters", "Adds Blue Sentinel Arbiters and Brotherhood of Blood aura invaders to Virtual Invaders, plus Bell Keepers (Belfry Luna/Sol) and Rat King guardians (Doors of Pharros/Grave of Saints) with covenant reward drops. Requires Virtual Online.",
+                  kCovenantsKey, false, "Off", "On");
 #ifndef __ANDROID__
         ui.Toggle("Frame rate in title", kShowFpsTitleHelp, kShowFpsTitleKey, false, "Off", "On");
         ui.Toggle("Render resolution in title", kShowResolutionTitleHelp, kShowResolutionTitleKey, false, "Off", "On");

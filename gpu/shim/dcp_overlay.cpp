@@ -375,6 +375,13 @@ void OverlayTab() {
                   "Requires Virtual Invaders. Always allows any covenant. Way of Blue requires membership. Restart to apply.");
         ChoiceRow("Sentinel summon chance", s.sentinel_percent, chances + 1, percentages + 1, 4,
                   "Chance of assistance per eligible invasion. Restart to apply.");
+        static const char* const duel_modes[] = {"Off", "Red Signs", "Dragon Eyes", "Both"};
+        ChoiceRow("Virtual Duel Signs", s.duel_sign_mode, duel_modes, site_values, 4,
+                  "Places hostile Red Sign Soapstone and Dragon Eye duel signs near bonfires for 1v1 duels "
+                  "and covenant drops (Token of Spite / Dragon Scale). Requires Virtual Online and a restart.");
+        CheckRow("Virtual Covenant Encounters", s.virtual_covenants,
+                 "Adds Blue Arbiters and Brotherhood of Blood aura invaders, plus Bell Keepers (Belfry Luna/Sol) "
+                 "and Rat King guardians (Doors of Pharros/Grave of Saints) with covenant drops. Restart to apply.");
         ImGui::EndTable();
     }
     ImGui::SeparatorText("About");

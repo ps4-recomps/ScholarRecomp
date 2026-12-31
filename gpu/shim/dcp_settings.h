@@ -34,6 +34,8 @@ struct Values {
     std::atomic<int> virtual_invaders_percent{0};
     std::atomic<int> sign_mode{0}, sign_gold{50};
     std::atomic<int> sentinel_mode{0}, sentinel_percent{100};
+    std::atomic<int> duel_sign_mode{0};
+    std::atomic<bool> virtual_covenants{false};
     // Set by the presenter: sharpening ran on the last frame, the game's image and the window it is shown in.
     std::atomic<bool> rcas_applied{false};
     std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};

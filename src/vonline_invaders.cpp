@@ -53,10 +53,24 @@ constexpr Area areas[] = {
 constexpr unsigned variants = 4;
 constexpr unsigned count = std::size(areas) * variants;
 constexpr unsigned first_enemy = 900000, first_npc = 8981;
+constexpr unsigned bell_gen = 9994;
+constexpr unsigned bell_reg = 99999994;
+constexpr unsigned rat_gen = 9995;
+constexpr unsigned rat_reg = 99999995;
+constexpr unsigned arbiter_reg = 99999996;
+constexpr unsigned blood_reg = 99999997;
 constexpr unsigned invader_gen = 9998;
 constexpr unsigned invader_reg = 99999998;
 constexpr unsigned blue_gen = 9999;
 constexpr unsigned blue_reg = 99999999;
+
+// Native & appended ItemLotParam2_Chr (#120) reward drop lots.
+constexpr unsigned lot_red_spite = 84700000;      // stock: 100% Token of Spite + Cracked Red Eye Orb
+constexpr unsigned lot_blue_fidelity = 84710000;  // stock: 100% Token of Fidelity + Cracked Blue Eye Orb
+constexpr unsigned lot_dragon_scale = 99991000;   // custom: 100% Dragon Scale
+constexpr unsigned lot_rat_king = 99991001;       // custom: 100% Rat Tail + Pharros' Lockstone
+constexpr unsigned lot_bell_keeper = 99991002;    // custom: 100% Titanite Chunk + Twinkling/PDB/Slab
+constexpr unsigned lot_invader_effigy = 99991003; // custom: 100% Human Effigy + Awestone
 constexpr const char* regulation = "regulation.bnd.dcx";
 
 void require(bool ok) {
@@ -99,8 +113,29 @@ struct Persona {
     unsigned base_enemy;
     float hp_scale;
     bool friendly;
+    unsigned drop_lot = 0;
 };
 using Roster = std::vector<Persona>;
+
+Roster roll_themed(std::mt19937& rng, unsigned total, const char* const* prefixes, size_t prefix_count,
+                   unsigned base_enemy, float hp_scale, bool friendly, unsigned drop_lot) {
+    constexpr const char* names[] = {"Rook",   "Bell",  "Wisp",  "Wolf",  "Fox",  "Lark", "Moth",  "Crow",
+                                     "Knight", "Hound", "Thorn", "Drake", "Sage", "Fang", "Saint", "Shade"};
+    std::vector<std::string> handles;
+    for (size_t i = 0; i < prefix_count; ++i)
+        for (auto name : names)
+            handles.emplace_back(std::string(prefixes[i]) + name);
+    std::shuffle(handles.begin(), handles.end(), rng);
+    std::vector<unsigned> gear;
+    for (unsigned i = 0; i < FASHION_COUNT; ++i)
+        gear.push_back(i);
+    std::shuffle(gear.begin(), gear.end(), rng);
+    require(total <= handles.size() && total <= FASHION_COUNT);
+    Roster out(total);
+    for (unsigned i = 0; i < total; ++i)
+        out[i] = {handles[i], gear[i], base_enemy, hp_scale, friendly, drop_lot};
+    return out;
+}
 
 Roster roll(std::mt19937& rng, bool blue = false, bool friendly = false) {
     constexpr const char* titles[] = {"Ash",  "Rust", "Last", "Lost", "Mist", "Red",  "Dire", "Old",
@@ -248,6 +283,7 @@ Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
         if (enemy) {
             put(dst, out + 16, first_npc + i - n);
             put(dst, out + 348, first_npc + i - n);
+            if (persona.drop_lot) put(dst, out + 308, persona.drop_lot);
             scale_enemy_hp(dst, out, persona.hp_scale);
         } else {
             apply_archetype(dst, out, kFashionLoadouts[persona.gear], persona.friendly);
@@ -256,16 +292,76 @@ Bytes extend(const Bytes& src, bool enemy, const Roster& roster) {
     return dst;
 }
 
-Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
+// Append private covenant reward rows (99991000..99991003) to ItemLotParam2_Chr (#120).
+// ItemLotParam2_Chr has stride 124, no trailing name string (end == src.size()), and max stock ID 99990001.
+Bytes extend_item_lots(const Bytes& src) {
+    struct DropEntry {
+        uint32_t item_id;
+        float chance;
+    };
+    struct CustomLot {
+        unsigned id;
+        std::initializer_list<DropEntry> drops;
+    };
+    constexpr unsigned stride = 124;
+    const CustomLot lots[] = {
+        {lot_dragon_scale, {{62130000u, 100.0f}}},
+        {lot_rat_king, {{62140000u, 100.0f}, {60536000u, 100.0f}}},
+        {lot_bell_keeper, {{60980000u, 100.0f}, {60990000u, 25.0f}, {61000000u, 25.0f}, {61030000u, 15.0f}}},
+        {lot_invader_effigy, {{60151000u, 100.0f}, {62150000u, 100.0f}}},
+    };
+    const unsigned add = static_cast<unsigned>(std::size(lots));
+    const unsigned n = get<uint16_t>(src, 10), start = 64 + n * 24, end = start + n * stride;
+    require(n && end == src.size() && get(src, 0) == end && get(src, 48) == start);
+    const unsigned template_off = param_row(src, 1191000u);
+    Bytes dst(src.size() + add * (24 + stride));
+    std::copy_n(src.begin(), 64, dst.begin());
+    put<uint16_t>(dst, 10, n + add);
+    put<uint32_t>(dst, 0, static_cast<uint32_t>(dst.size()));
+    put(dst, 48, start + add * 24);
+    for (unsigned i = 0; i < n + add; ++i) {
+        const unsigned p = 64 + i * 24, out = start + add * 24 + i * stride;
+        if (i < n) {
+            const unsigned id = get(src, p), from = get(src, p + 8);
+            require(id < lots[0].id && from == start + i * stride);
+            put(dst, p, id);
+            put(dst, p + 8, out);
+            put(dst, p + 16, get(src, p + 16));
+            std::copy_n(src.begin() + from, stride, dst.begin() + out);
+        } else {
+            const auto& lot = lots[i - n];
+            put(dst, p, lot.id);
+            put(dst, p + 8, out);
+            put(dst, p + 16, 0u);
+            std::copy_n(src.begin() + template_off, stride, dst.begin() + out);
+            // Reset qty/reinforce/category/item/chance arrays; keep header [3, 1, 0, 0].
+            std::fill(dst.begin() + out + 4, dst.begin() + out + 44, uint8_t{0});
+            for (unsigned k = 0; k < 10; ++k) {
+                put(dst, out + 44 + 4 * k, 60510000u);
+                put(dst, out + 84 + 4 * k, 0.0f);
+            }
+            unsigned k = 0;
+            for (const auto& d : lot.drops) {
+                dst[out + 4 + k] = 1;  // quantity
+                dst[out + 34 + k] = 1; // item category (consumable/material)
+                put(dst, out + 44 + 4 * k, d.item_id);
+                put(dst, out + 84 + 4 * k, d.chance);
+                ++k;
+            }
+        }
+    }
+    return dst;
+}
+
+Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false, bool covenant_lots = false) {
     uLongf length = __builtin_bswap32(get(dcx, 28));
     require(length == 9102020);
     Bytes b(length);
     require(uncompress(b.data(), &length, dcx.data() + 76, dcx.size() - 76) == Z_OK && length == b.size());
     const unsigned n = get(b, 12);
-    for (unsigned index : {85u, 164u}) {
+    auto patch_bnd_entry = [&](unsigned index, const Bytes& updated) {
         const unsigned p = 64 + index * 24, off = get(b, p + 16), len = get(b, p + 8);
-        require(off + len <= b.size());
-        Bytes updated = extend(Bytes(b.begin() + off, b.begin() + off + len), index == 85, roster);
+        require(off + len <= b.size() && updated.size() >= len);
         b.insert(b.begin() + off + len, updated.size() - len, 0);
         std::copy(updated.begin(), updated.end(), b.begin() + off);
         put<uint64_t>(b, p + 8, updated.size());
@@ -273,6 +369,16 @@ Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
             const unsigned q = 64 + j * 24 + 16;
             if (get(b, q) > off) put<uint32_t>(b, q, get(b, q) + updated.size() - len);
         }
+    };
+    for (unsigned index : {85u, 164u}) {
+        const unsigned p = 64 + index * 24, off = get(b, p + 16), len = get(b, p + 8);
+        require(off + len <= b.size());
+        patch_bnd_entry(index, extend(Bytes(b.begin() + off, b.begin() + off + len), index == 85, roster));
+    }
+    if (covenant_lots) {
+        const unsigned p = 64 + 120u * 24, off = get(b, p + 16), len = get(b, p + 8);
+        require(off + len <= b.size());
+        patch_bnd_entry(120u, extend_item_lots(Bytes(b.begin() + off, b.begin() + off + len)));
     }
     if (blue) {
         // Keep native Gold Heir of the Sun (row 3) untouched so gold summon signs keep
@@ -611,26 +717,74 @@ void prepare_guard(MapFiles& map, unsigned i, bool covenant) {
 
 #include "vonline_signs.inc"
 
+struct CovenantArea {
+    const char* map;
+    const char* label;
+    unsigned group;
+    unsigned src_gen;
+    unsigned src_gen2;
+    unsigned priv_gen;
+    unsigned priv_reg;
+    unsigned base_enemy;
+    float hp_scale;
+    unsigned drop_lot;
+    unsigned ai1;
+    unsigned ai2;
+    bool rat;
+};
+constexpr CovenantArea covenant_areas[] = {
+    {"10_16", "Bell Keeper (Belfry Luna)", 111284, 541, 0, bell_gen, bell_reg, 694002, 0.95f, lot_bell_keeper,
+     820024, 820004, false},
+    {"10_19", "Bell Keeper (Belfry Sol)", 111284, 570, 0, bell_gen, bell_reg, 694005, 1.00f, lot_bell_keeper,
+     820025, 820004, false},
+    {"10_33", "Rat King (Doors of Pharros)", 118220, 630, 631, rat_gen, rat_reg, 694007, 0.85f, lot_rat_king,
+     820024, 820004, true},
+    {"10_34", "Rat King (Grave of Saints)", 118220, 640, 641, rat_gen, rat_reg, 694002, 0.78f, lot_rat_king,
+     820024, 820004, true},
+};
+
+struct CovenantDeck {
+    std::string param_path;
+    const char* label;
+    unsigned priv_reg;
+    unsigned first_idx;
+    unsigned pool;
+    unsigned last_pick;
+};
+
 struct Session {
     std::mt19937 random;
     unsigned chance;
     Roster roster;
     unsigned sentinel_first = 0;
+    unsigned arbiter_first = 0;
+    unsigned blood_first = 0;
+    bool has_covenants = false;
+    bool has_covenant_lots = false;
     SignDeck signs;
+    std::vector<CovenantDeck> covenant_decks;
     std::array<MapFiles, std::size(areas)> maps;
     std::map<std::string, Bytes, std::less<>> fixed;
     std::filesystem::path game;
     unsigned summon = 0;
     std::mt19937 defenders;
+    std::mt19937 covenants_rng;
 
     void rebuild_tables(bool blue) {
-        fixed[regulation] = build_regulation(load(game / regulation, 0x2a28af25), roster, blue);
+        fixed[regulation] = build_regulation(load(game / regulation, 0x2a28af25), roster, blue,
+                                             has_covenant_lots);
         for (auto locale : {"english", "chinese", "french", "germany", "italian", "japanese", "korean",
                             "neutralspanish", "polish", "portuguese", "russian", "spanish"}) {
             auto path = std::string("menu/text/") + locale + "/npcmenu.fmg";
             if (std::filesystem::exists(game / path)) fixed[path] = build_names(load(game / path), roster);
         }
         require(fixed.size() > 1);
+    }
+
+    Bytes& fixed_file(const std::string& path) {
+        auto [it, inserted] = fixed.try_emplace(path);
+        if (inserted) it->second = load(game / path);
+        return it->second;
     }
 
     void enable_sentinel(unsigned mode, unsigned percent) {
@@ -659,10 +813,138 @@ struct Session {
         summon = percent;
     }
 
+    void enable_covenants() {
+        has_covenants = true;
+        has_covenant_lots = true;
+        // 1. Add Blue Sentinel Arbiter (role 6) and Brotherhood of Blood Aura (role 10) variants
+        //    for all 15 Virtual Invader maps when Virtual Invaders is active.
+        if (chance > 0) {
+            for (unsigned i = 0; i < count; ++i)
+                roster[i].drop_lot = lot_invader_effigy;
+            constexpr const char* arbiter_prefixes[] = {"Arbiter", "Just", "Law", "Ward", "Vigil", "Crest"};
+            constexpr const char* blood_prefixes[] = {"Blood", "Crimson", "Scarlet", "Gore", "Bane", "Dread"};
+            auto arbiters = roll_themed(covenants_rng, static_cast<unsigned>(std::size(areas) * 2),
+                                        arbiter_prefixes, std::size(arbiter_prefixes), 694002, 1.0f, false,
+                                        lot_blue_fidelity);
+            auto bloods = roll_themed(covenants_rng, static_cast<unsigned>(std::size(areas) * 2),
+                                      blood_prefixes, std::size(blood_prefixes), 694002, 1.0f, false,
+                                      lot_red_spite);
+            for (unsigned i = 0; i < std::size(areas); ++i) {
+                for (unsigned k = 0; k < 2; ++k) {
+                    arbiters[i * 2 + k].base_enemy = areas[i].enemy;
+                    bloods[i * 2 + k].base_enemy = areas[i].enemy;
+                }
+            }
+            arbiter_first = first_enemy + static_cast<unsigned>(roster.size());
+            roster.insert(roster.end(), arbiters.begin(), arbiters.end());
+            blood_first = first_enemy + static_cast<unsigned>(roster.size());
+            roster.insert(roster.end(), bloods.begin(), bloods.end());
+
+            for (unsigned i = 0; i < maps.size(); ++i) {
+                auto& m = maps[i];
+                const unsigned inv_off = param_row(m.registration, invader_reg);
+                Bytes reg_tpl(m.registration.begin() + inv_off, m.registration.begin() + inv_off + 16);
+                unsigned ar = add_sign_row(m.registration, arbiter_reg, reg_tpl);
+                put(m.registration, ar, arbiter_first + i * 2);
+                unsigned br = add_sign_row(m.registration, blood_reg, reg_tpl);
+                put(m.registration, br, blood_first + i * 2);
+                m.row = param_row(m.registration, invader_reg);
+                if (summon) m.blue_row = param_row(m.registration, blue_reg);
+            }
+        }
+
+        // 2. Wire native covenant territory guardians:
+        //    Bell Keepers (role 11) in Belfry Luna (m10_16) & Belfry Sol (m10_19),
+        //    Rat King Guardians (role 12) in Doors of Pharros (m10_33) & Grave of Saints (m10_34).
+        constexpr const char* bell_prefixes[] = {"Bell", "Clang", "Tower", "Chime"};
+        constexpr const char* rat_prefixes[] = {"Rat", "Vermin", "Burrow", "Gnaw"};
+        auto bell_pool = roll_themed(covenants_rng, variants * 2, bell_prefixes, 4, 694002, 1.0f, false,
+                                     lot_bell_keeper);
+        auto rat_pool = roll_themed(covenants_rng, variants * 2, rat_prefixes, 4, 694002, 0.85f, false,
+                                    lot_rat_king);
+        unsigned bell_cursor = 0, rat_cursor = 0;
+        for (const auto& ca : covenant_areas) {
+            const unsigned first_idx = static_cast<unsigned>(roster.size());
+            auto& pool = ca.rat ? rat_pool : bell_pool;
+            unsigned& cursor = ca.rat ? rat_cursor : bell_cursor;
+            for (unsigned k = 0; k < variants; ++k) {
+                Persona p = pool[cursor++];
+                p.base_enemy = ca.base_enemy;
+                p.hp_scale = ca.hp_scale;
+                p.drop_lot = ca.drop_lot;
+                roster.push_back(std::move(p));
+            }
+
+            const std::string name = std::string("m") + ca.map + "_00_00";
+            const std::string suffix = "_" + name + ".param";
+            const std::string gen_path = "param/generatorparam" + suffix;
+            const std::string loc_path = "param/generatorlocation" + suffix;
+            const std::string reg_path = "param/generatorregistparam" + suffix;
+            const std::string esd_path = "ezstate/event_" + name + ".esd";
+
+            MapFiles* invasion = nullptr;
+            for (auto& m : maps)
+                if (m.param == reg_path) invasion = &m;
+
+            auto& gen = fixed_file(gen_path);
+            auto& loc = fixed_file(loc_path);
+            auto& reg = invasion ? invasion->registration : fixed_file(reg_path);
+            auto& esd = invasion ? invasion->event.data : fixed_file(esd_path);
+
+            const unsigned src_gen_off = param_row(gen, ca.src_gen);
+            Bytes gen_tpl(gen.begin() + src_gen_off, gen.begin() + src_gen_off + 160);
+            const unsigned ng = add_sign_row(gen, ca.priv_gen, gen_tpl);
+            put(gen, ng + 8, ca.priv_reg);
+            put(gen, ng + 92, 0u);
+
+            const unsigned src_loc_off = param_row(loc, ca.src_gen);
+            Bytes loc_tpl(loc.begin() + src_loc_off, loc.begin() + src_loc_off + 32);
+            add_sign_row(loc, ca.priv_gen, loc_tpl);
+
+            Bytes reg_tpl(16, 0);
+            put(reg_tpl, 0, first_enemy + first_idx);
+            put(reg_tpl, 4, ca.ai1);
+            put(reg_tpl, 8, ca.ai2);
+            add_sign_row(reg, ca.priv_reg, reg_tpl);
+
+            if (invasion) {
+                invasion->row = param_row(reg, invader_reg);
+                if (summon) invasion->blue_row = param_row(reg, blue_reg);
+            }
+
+            Event ev{esd};
+            if (!ca.src_gen2) {
+                ev.replace_call_u32_arg(ev.state(ca.group, 1), ca.src_gen, ca.priv_gen);
+            } else {
+                ev.replace_call_u32_arg(ev.state(ca.group, 2), ca.src_gen, ca.priv_gen);
+                ev.replace_call_u32_arg(ev.state(ca.group, 3), ca.src_gen2, ca.priv_gen);
+            }
+            esd = std::move(ev.data);
+
+            covenant_decks.push_back({reg_path, ca.label, ca.priv_reg, first_idx, variants, variants});
+        }
+
+        rebuild_tables(summon != 0);
+    }
+
+    void shuffle_covenants(std::string_view path, Bytes& reg) {
+        for (auto& d : covenant_decks) {
+            if (d.param_path != path) continue;
+            unsigned pick = std::uniform_int_distribution<unsigned>(0, d.pool - 1)(covenants_rng);
+            if (pick == d.last_pick && d.pool > 1) pick = (pick + 1) % d.pool;
+            d.last_pick = pick;
+            const unsigned idx = d.first_idx + pick;
+            put(reg, param_row(reg, d.priv_reg), first_enemy + idx);
+            std::printf("Covenants: %s persona %s loadout %u\n", d.label, roster[idx].name.c_str(),
+                        roster[idx].gear + 1);
+        }
+    }
+
     Session(const std::filesystem::path& root, unsigned percent, unsigned seed)
         : random(seed), chance(percent), game(root) {
         signs.rng.seed(seed ^ 0x476f6c64u);
         defenders.seed(seed ^ 0x426c7565u);
+        covenants_rng.seed(seed ^ 0x436f7665u);
         if (!percent) return;
         roster = roll(random);
         rebuild_tables(false);
@@ -688,6 +970,27 @@ struct Session {
 
     unsigned draw(unsigned limit) { return std::uniform_int_distribution<unsigned>(0, limit - 1)(random); }
 
+    unsigned pick_invader_reg(const char* map_code) {
+        if (!has_covenants) return invader_reg;
+        if (const char* env = std::getenv("DCP_INVADER_FLAVOR"); env && *env) {
+            if (!std::strcmp(env, "arbiter")) return arbiter_reg;
+            if (!std::strcmp(env, "blood")) return blood_reg;
+            if (!std::strcmp(env, "red")) return invader_reg;
+        }
+        const unsigned r = std::uniform_int_distribution<unsigned>(0, 99)(covenants_rng);
+        unsigned chosen = invader_reg;
+        const char* kind = "Dark Spirit";
+        if (r < 30) {
+            chosen = arbiter_reg;
+            kind = "Blue Arbiter";
+        } else if (r < 55) {
+            chosen = blood_reg;
+            kind = "Blood Aura";
+        }
+        std::printf("Covenants: m%s invader flavor %s\n", map_code, kind);
+        return chosen;
+    }
+
     static InvaderFile snapshot(const Bytes& data) {
         auto* p = static_cast<uint8_t*>(std::malloc(data.size()));
         if (!p) throw std::bad_alloc();
@@ -697,6 +1000,17 @@ struct Session {
 
     InvaderFile open(std::string_view path) {
         if (auto it = fixed.find(path); it != fixed.end()) {
+            if (has_covenants && chance > 0) {
+                for (unsigned i = 0; i < maps.size(); ++i) {
+                    const auto gen_path = std::string("param/generatorparam_m") + areas[i].map + "_00_00.param";
+                    if (path == gen_path) {
+                        const unsigned off = param_row(it->second, invader_gen);
+                        put(it->second, off + 8, pick_invader_reg(areas[i].map));
+                        break;
+                    }
+                }
+            }
+            shuffle_covenants(path, it->second);
             signs.shuffle(path, it->second);
             return snapshot(it->second);
         }
@@ -709,18 +1023,25 @@ struct Session {
                 if (pick == m.previous) pick = (pick + 1 + draw(variants - 1)) % variants;
                 m.previous = pick;
                 unsigned id = i * variants + pick;
-                put(m.registration, m.row, first_enemy + id);
+                put(m.registration, param_row(m.registration, invader_reg), first_enemy + id);
                 std::printf("Invaders: m%s persona %s loadout %u\n", a.map, roster[id].name.c_str(),
                             roster[id].gear + 1);
+                if (has_covenants && arbiter_first && blood_first) {
+                    unsigned ap = std::uniform_int_distribution<unsigned>(0, 1)(covenants_rng);
+                    unsigned bp = std::uniform_int_distribution<unsigned>(0, 1)(covenants_rng);
+                    put(m.registration, param_row(m.registration, arbiter_reg), arbiter_first + i * 2 + ap);
+                    put(m.registration, param_row(m.registration, blood_reg), blood_first + i * 2 + bp);
+                }
                 if (summon) {
                     auto guard = std::uniform_int_distribution<unsigned>(0, variants - 1)(defenders);
                     if (guard == m.last_blue) guard = (guard + 1) % variants;
                     m.last_blue = guard;
                     auto blue_idx = (sentinel_first - first_enemy) + i * variants + guard;
-                    put(m.registration, m.blue_row, first_enemy + blue_idx);
+                    put(m.registration, param_row(m.registration, blue_reg), first_enemy + blue_idx);
                     std::printf("Sentinels: m%s persona %s loadout %u\n", a.map,
                                 roster[blue_idx].name.c_str(), roster[blue_idx].gear + 1);
                 }
+                shuffle_covenants(path, m.registration);
                 signs.shuffle(path, m.registration);
                 return snapshot(m.registration);
             }
@@ -791,34 +1112,87 @@ int invader_prepare_sentinel(int mode, int percent) {
     }
 }
 
-int invader_prepare_signs(const char* app0, int mode, int gold) {
-    if (!app0 || mode < 1 || mode > 3 || gold < 0 || gold > 100 || gold % 25) return 0;
+int invader_prepare_covenants(const char* app0) {
+    if (!app0) return 0;
+    try {
+        auto next =
+            session ? std::make_unique<Session>(*session)
+                    : std::make_unique<Session>(std::filesystem::path(reinterpret_cast<const char8_t*>(app0)),
+                                                0, configured_seed());
+        next->enable_covenants();
+        std::printf("Covenants: %zu territories (Bell Keepers + Rat King)%s\n",
+                    std::size(covenant_areas),
+                    next->chance ? " + Blue Arbiters & Blood Aura invaders" : "");
+        session = std::move(next);
+        return 1;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Covenants: disabled (%s)\n", e.what());
+        return 0;
+    }
+}
+
+int invader_prepare_signs(const char* app0, int mode, int gold, int duels) {
+    if (!app0 || mode < 0 || mode > 3 || duels < 0 || duels > 3 || (!mode && !duels) ||
+        gold < 0 || gold > 100 || gold % 25)
+        return 0;
     try {
         auto next =
             session ? std::make_unique<Session>(*session)
                     : std::make_unique<Session>(std::filesystem::path(reinterpret_cast<const char8_t*>(app0)),
                                                 0, configured_seed());
         auto& s = *next;
-        SignBuilder builder(s.game, mode, gold);
-        auto friends = roll(s.signs.rng, false, true);
-        for (unsigned i = 0; i < friends.size(); ++i)
-            friends[i].hp_scale = sign_tier_hp_scale[i / sign_per_tier];
-        s.signs.first = first_enemy + static_cast<unsigned>(s.roster.size());
-        s.roster.insert(s.roster.end(), friends.begin(), friends.end());
+        SignBuilder builder(s.game, static_cast<unsigned>(mode), static_cast<unsigned>(gold),
+                            static_cast<unsigned>(duels));
+        if (mode) {
+            auto friends = roll(s.signs.rng, false, true);
+            for (unsigned i = 0; i < friends.size(); ++i)
+                friends[i].hp_scale = sign_tier_hp_scale[i / sign_per_tier];
+            s.signs.first = first_enemy + static_cast<unsigned>(s.roster.size());
+            s.roster.insert(s.roster.end(), friends.begin(), friends.end());
+        }
+        if (duels) {
+            s.has_covenant_lots = true;
+            constexpr const char* red_prefixes[] = {"Duel", "Blade", "Vile", "Grim", "Fierce", "Cruel"};
+            constexpr const char* dragon_prefixes[] = {"Scale", "Wyrm", "Drake", "Claw", "Talon", "Flame"};
+            auto all_reds = roll_themed(s.signs.rng, sign_tiers * duel_per_kind_tier, red_prefixes,
+                                        std::size(red_prefixes), 694002, 1.0f, false, lot_red_spite);
+            auto all_dragons = roll_themed(s.signs.rng, sign_tiers * duel_per_kind_tier, dragon_prefixes,
+                                           std::size(dragon_prefixes), 694002, 1.0f, true, lot_dragon_scale);
+            s.signs.duel_first = first_enemy + static_cast<unsigned>(s.roster.size());
+            for (unsigned t = 0; t < sign_tiers; ++t) {
+                for (unsigned k = 0; k < duel_per_kind_tier; ++k) {
+                    Persona p = all_reds[t * duel_per_kind_tier + k];
+                    p.hp_scale = duel_tier_hp_scale[t];
+                    s.roster.push_back(std::move(p));
+                }
+                for (unsigned k = 0; k < duel_per_kind_tier; ++k) {
+                    Persona p = all_dragons[t * duel_per_kind_tier + k];
+                    p.hp_scale = duel_tier_hp_scale[t];
+                    s.roster.push_back(std::move(p));
+                }
+            }
+        }
         s.rebuild_tables(s.summon != 0);
-        unsigned total = 0;
+        unsigned total_friendly = 0, total_duels = 0;
         for (auto map :
              {"10_10", "10_14", "10_15", "10_16", "10_17", "10_18", "10_19", "10_23", "10_25", "10_27",
               "10_31", "10_32", "20_10", "20_11", "20_21", "20_24", "50_35", "50_36", "50_37"}) {
             try {
-                total += builder.add(s, map);
+                total_friendly += builder.add(s, map, &total_duels);
             } catch (...) {
                 std::fprintf(stderr, "Signs: map %s failed validation\n", map);
                 throw;
             }
         }
-        std::printf("Signs: %u locations on %zu maps (4 scaled tiers), %d%% gold\n", total,
-                    s.signs.rows.size(), gold);
+        if (mode) {
+            std::printf("Signs: %u co-op locations on %zu maps (4 scaled tiers), %d%% gold\n",
+                        total_friendly, s.signs.rows.size(), gold);
+        }
+        if (duels) {
+            std::printf("Duels: %u hostile duel signs (%s) across %zu maps\n", total_duels,
+                        duels == 3 ? "Red + Dragon" : (duels == 2 ? "Dragon Eyes" : "Red Signs"),
+                        s.signs.rows.size());
+        }
         session = std::move(next);
         return 1;
     } catch (const std::exception& e) {

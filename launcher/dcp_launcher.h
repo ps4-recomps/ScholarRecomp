@@ -63,6 +63,8 @@ int dcp_virtual_online(const char *settings_file);
 int dcp_invader_chance(const char *settings_file);
 int dcp_sign_mode(const char *settings_file, int *gold);
 int dcp_sentinel_mode(const char *settings_file, int *chance);
+int dcp_duel_sign_mode(const char *settings_file);
+int dcp_covenant_mode(const char *settings_file);
 
 /* Controller bindings (launcher/controllers.h): the controller of each player, "<key> <name>", "" when none is set. */
 #define DCP_CONTROLLER_VALUE_SIZE 192

@@ -56,6 +56,8 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kSignGoldKey, "50"},
     {kSentinelModeKey, "0"},
     {kSentinelChanceKey, "100"},
+    {kDuelSignModeKey, "0"},
+    {kCovenantsKey, "0"},
     {kLauncherXKey, ""},
     {kLauncherYKey, ""},
     {kLauncherWidthKey, ""},
@@ -88,7 +90,8 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     const auto one_of = [&](std::initializer_list<std::string_view> values) {
         return std::find(values.begin(), values.end(), value) != values.end();
     };
-    if (key == kSignModeKey) return one_of({"0", "1", "2", "3"});
+    if (key == kSignModeKey || key == kDuelSignModeKey) return one_of({"0", "1", "2", "3"});
+    if (key == kCovenantsKey) return one_of({"0", "1"});
     if (key == kInvaderChanceKey || key == kSignGoldKey) return one_of({"0", "25", "50", "75", "100"});
     if (key == kSentinelModeKey) return one_of({"0", "1", "2"});
     if (key == kSentinelChanceKey) return one_of({"25", "50", "75", "100"});
@@ -276,4 +279,24 @@ extern "C" int dcp_sentinel_mode(const char* settings_file, int* chance) {
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
     *chance = std::atoi(settings.Get(kSentinelChanceKey, "100").c_str());
     return std::atoi(settings.Get(kSentinelModeKey, "0").c_str());
+}
+
+extern "C" int dcp_duel_sign_mode(const char* settings_file) {
+    using namespace dcp;
+    if (const char* env = std::getenv("DCP_VIRTUAL_DUEL_SIGNS"); env && *env) {
+        return IsValidSetting(kDuelSignModeKey, env) ? std::atoi(env) : 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const std::string value = settings.Get(kDuelSignModeKey, "0");
+    return IsValidSetting(kDuelSignModeKey, value) ? std::atoi(value.c_str()) : 0;
+}
+
+extern "C" int dcp_covenant_mode(const char* settings_file) {
+    using namespace dcp;
+    if (const char* env = std::getenv("DCP_VIRTUAL_COVENANTS"); env && *env) {
+        return IsValidSetting(kCovenantsKey, env) ? std::atoi(env) : 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    const std::string value = settings.Get(kCovenantsKey, "0");
+    return IsValidSetting(kCovenantsKey, value) ? std::atoi(value.c_str()) : 0;
 }

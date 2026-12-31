@@ -37,18 +37,18 @@
 #include <zlib.h>
 static int sentinel_enabled;
 static int gold_sign_enabled;
+static int duel_sign_enabled;
+static int covenants_enabled;
 
 static uint64_t ds2_helper_sentinel(GuestContext *ctx, uint64_t site, uint64_t unused) {
     (void)unused;
     if (site == 0x296420 && sentinel_enabled) sentinel_update((uint8_t *)ctx->gpr[15]);
     if (site == 0x4ac0b0 && sentinel_enabled) return sentinel_skip_spawn(ctx->gpr[7]);
     if (site == 0x4ac040) {
-        if (gold_sign_enabled && is_gold_sign(ctx->gpr[7])) {
-            ctx->gpr[0] = GOLD_SIGN_ROLE;
-            return 1;
-        }
-        if (sentinel_enabled && is_sentinel(ctx->gpr[7])) {
-            ctx->gpr[0] = SENTINEL_ROLE;
+        uint64_t role = 0;
+        if (vonline_resolve_role(ctx->gpr[7], gold_sign_enabled, sentinel_enabled,
+                                 duel_sign_enabled, covenants_enabled, &role)) {
+            ctx->gpr[0] = role;
             return 1;
         }
     }
@@ -533,7 +533,9 @@ int main(int argc, char **argv) {
             int chance = 0, gold = 50;
             int mode = dcp_sentinel_mode(settings_file, &chance);
             int signs = dcp_sign_mode(settings_file, &gold);
-            if ((mode || signs) && size == 40650812 && entry == 0x5dc2a0 &&
+            int duels = dcp_duel_sign_mode(settings_file);
+            int covenants = dcp_covenant_mode(settings_file);
+            if ((mode || signs || duels || covenants) && size == 40650812 && entry == 0x5dc2a0 &&
                 crc32(0, g_image + 0x4ac040, 11) == 0xccdf2c72 &&
                 crc32(0, g_image + 0x4ac0b0, 8) == 0xf7ba9982 &&
                 crc32(0, g_image + 0x296420, 14) == 0xe4c45216) {
@@ -541,8 +543,12 @@ int main(int argc, char **argv) {
                     sentinel_enabled = 1;
                     printf("Sentinels: %s, %d%%\n", mode == 2 ? "Way of Blue" : "Always", chance);
                 }
-                if (signs && invader_prepare_signs(app0, signs, gold)) {
-                    gold_sign_enabled = 1;
+                if (covenants && invader_prepare_covenants(app0)) {
+                    covenants_enabled = 1;
+                }
+                if ((signs || duels) && invader_prepare_signs(app0, signs, gold, duels)) {
+                    if (signs) gold_sign_enabled = 1;
+                    if (duels) duel_sign_enabled = 1;
                 }
             }
 #endif

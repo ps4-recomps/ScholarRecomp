@@ -111,6 +111,11 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "virtual_blue_sentinels_percent") {
         const int chance = ParseInt(value, 100);
         v.sentinel_percent = chance >= 25 && chance <= 100 && chance % 25 == 0 ? chance : 100;
+    } else if (key == "virtual_duel_signs") {
+        const int mode = ParseInt(value, 0);
+        v.duel_sign_mode = mode >= 0 && mode <= 3 ? mode : 0;
+    } else if (key == "virtual_covenants") {
+        v.virtual_covenants = ParseBool(value, v.virtual_covenants);
     } else if (key == "window_width") {
         v.requested_width = std::clamp(ParseInt(value, 0), 0, 16384);
     } else if (key == "window_height") {
@@ -311,6 +316,13 @@ void Load(const std::string& path) {
     if (const char* env = std::getenv("DCP_VIRTUAL_ONLINE"); env && *env) {
         v.virtual_online = ParseBool(env, v.virtual_online);
     }
+    if (const char* env = std::getenv("DCP_VIRTUAL_DUEL_SIGNS"); env && *env) {
+        const int mode = ParseInt(env, 0);
+        v.duel_sign_mode = mode >= 0 && mode <= 3 ? mode : 0;
+    }
+    if (const char* env = std::getenv("DCP_VIRTUAL_COVENANTS"); env && *env) {
+        v.virtual_covenants = ParseBool(env, v.virtual_covenants);
+    }
     if (v.smaa) {
         std::printf("GPU: anti-aliasing SMAA\n");
     }
@@ -351,6 +363,8 @@ bool Save() {
         {"virtual_summon_gold_percent", std::to_string(v.sign_gold.load())},
         {"virtual_blue_sentinels", std::to_string(v.sentinel_mode.load())},
         {"virtual_blue_sentinels_percent", std::to_string(v.sentinel_percent.load())},
+        {"virtual_duel_signs", std::to_string(v.duel_sign_mode.load())},
+        {"virtual_covenants", flag(v.virtual_covenants)},
         {"show_fps", flag(v.show_fps)},
         {"overlay_scale", std::to_string(v.overlay_scale.load())},
         {"overlay_corner", std::to_string(v.overlay_corner.load())},

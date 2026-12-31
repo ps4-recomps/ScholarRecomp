@@ -11,13 +11,14 @@
 
 static int gold_enabled;
 static int sentinel_active;
+static int duel_enabled;
+static int covenants_enabled;
 
 static void GUEST_HOOK_ABI sentinel_role(GuestRegs *regs) {
-    if (gold_enabled && is_gold_sign(regs->rdi)) {
-        regs->rax = GOLD_SIGN_ROLE;
-        regs->skip = 1;
-    } else if (sentinel_active && is_sentinel(regs->rdi)) {
-        regs->rax = SENTINEL_ROLE;
+    uint64_t role = 0;
+    if (vonline_resolve_role(regs->rdi, gold_enabled, sentinel_active, duel_enabled,
+                             covenants_enabled, &role)) {
+        regs->rax = role;
         regs->skip = 1;
     }
 }
@@ -32,9 +33,10 @@ static void GUEST_HOOK_ABI sentinel_tick(GuestRegs *regs) {
 #endif
 
 size_t runtime_ds2_hooks(uint8_t *image, uint64_t size, uint64_t entry, uint8_t *stubs, size_t room,
-                         int mode, int chance, const char *app0, int signs, int gold) {
+                         int mode, int chance, const char *app0, int signs, int gold,
+                         int duels, int covenants) {
 #ifndef DCP_AOT_BACKEND
-    if (mode || signs) {
+    if (mode || signs || duels || covenants) {
         const GuestImageId id = {40650812, 0x5dc2a0};
         GuestHook hooks[] = {
             {"sentinel_role", 0x4ac040, 11, {0}, sentinel_role},
@@ -56,14 +58,19 @@ size_t runtime_ds2_hooks(uint8_t *image, uint64_t size, uint64_t entry, uint8_t 
         if (status != GUEST_HOOK_OK) return 0;
         if (mode && !invader_prepare_sentinel(mode, chance)) mode = 0;
         sentinel_active = mode ? 1 : 0;
-        gold_enabled = (signs && invader_prepare_signs(app0, signs, gold)) ? 1 : 0;
-        if (!sentinel_active && !gold_enabled) return 0;
+        covenants_enabled = (covenants && invader_prepare_covenants(app0)) ? 1 : 0;
+        int prepared_signs = ((signs || duels) && invader_prepare_signs(app0, signs, gold, duels)) ? 1 : 0;
+        gold_enabled = (prepared_signs && signs) ? 1 : 0;
+        duel_enabled = (prepared_signs && duels) ? 1 : 0;
+        if (!sentinel_active && !gold_enabled && !duel_enabled && !covenants_enabled) return 0;
         if (!sentinel_active) count = 1;
         status = guest_hooks_install(image, size, entry, &id, hooks, count, stubs, room, &bad);
         if (status != GUEST_HOOK_OK) {
             fprintf(stderr, "Co-op: %s\n", guest_hook_status_text(status));
             sentinel_active = 0;
             gold_enabled = 0;
+            duel_enabled = 0;
+            covenants_enabled = 0;
             invader_configure(NULL, 0);
             return 0;
         }
@@ -79,6 +86,8 @@ size_t runtime_ds2_hooks(uint8_t *image, uint64_t size, uint64_t entry, uint8_t 
     (void)app0;
     (void)signs;
     (void)gold;
+    (void)duels;
+    (void)covenants;
     (void)mode;
     (void)chance;
     return 0;

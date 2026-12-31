@@ -23,7 +23,8 @@ static inline size_t invader_size(const char* path) {
 }
 #else
 void invader_configure(const char* app0, int percent);
-int invader_prepare_signs(const char* app0, int mode, int gold);
+int invader_prepare_signs(const char* app0, int mode, int gold, int duels);
+int invader_prepare_covenants(const char* app0);
 int invader_prepare_sentinel(int mode, int percent);
 InvaderFile invader_open(const char* path);
 size_t invader_size(const char* path);

@@ -92,7 +92,7 @@ static void check_roster(unsigned total = 60, bool blue_enabled = false) {
                 CHECK(get(data, row + 16) == 8981 + j && get(data, row + 348) == 8981 + j);
             } else {
                 CHECK(get(data, p) == 8981 + j);
-                if (j % 60 == 0) equipment.clear();
+                if (total % 60 == 0 && j % 60 == 0) equipment.clear();
                 equipment.insert({get(data, row + 108), get(data, row + 120), get(data, row + 132),
                                   get(data, row + 136), get(data, row + 140), get(data, row + 144)});
                 // Verify archetype spell/ammo/ring population
@@ -107,8 +107,12 @@ static void check_roster(unsigned total = 60, bool blue_enabled = false) {
             }
         }
     }
-    CHECK(equipment.size() == 60);
-    CHECK(caster_rows > 0 && bow_rows > 0);
+    if (total % 60 == 0) {
+        CHECK(equipment.size() == 60);
+    } else {
+        CHECK(equipment.size() >= std::min(total, 8u));
+    }
+    if (total >= 60) CHECK(caster_rows > 0 && bow_rows > 0);
 
     std::set<std::string> english;
     for (auto locale : {"english", "chinese", "french", "germany", "italian", "japanese", "korean",
@@ -139,7 +143,7 @@ static void check_roster(unsigned total = 60, bool blue_enabled = false) {
 static void check_signs(const char* game, int mode, int gold, bool combined) {
     invader_configure(game, combined ? 100 : 0);
     if (combined) CHECK(invader_prepare_sentinel(1, 100));
-    CHECK(invader_prepare_signs(game, mode, gold));
+    CHECK(invader_prepare_signs(game, mode, gold, 0));
     // Signs-only mode allocates 60 rows (no wasted invader rows); combined allocates 180.
     check_roster(combined ? 180 : 60, combined);
 
@@ -369,6 +373,97 @@ int main(int argc, char** argv) {
     check_signs(argv[1], 2, 100, false);
     check_signs(argv[1], 3, 50, true);
     puts("PASS: 70 bonfires, 38 gates, stock signs, tier scaling, role 4/3 separation, private gen 9998");
+
+    // Wave 3a: Duel Signs only (Red + Dragon) with Invaders and Co-op Signs off.
+    {
+        invader_configure(argv[1], 0);
+        CHECK(invader_prepare_signs(argv[1], 0, 50, 3));
+        check_roster(64, false);
+        const auto dcx = read_file("regulation.bnd.dcx");
+        uLongf raw = __builtin_bswap32(get(dcx, 28));
+        Bytes data(raw);
+        CHECK(uncompress(data.data(), &raw, dcx.data() + 76, dcx.size() - 76) == Z_OK);
+        const unsigned lot_tbl = get(data, 64 + 120 * 24 + 16);
+        const unsigned enemy_tbl = get(data, 64 + 85 * 24 + 16);
+        // Verify appended ItemLotParam2_Chr rows 99991000..99991003
+        const unsigned l_dragon = row_at(data, 99991000u, lot_tbl);
+        const unsigned l_rat = row_at(data, 99991001u, lot_tbl);
+        const unsigned l_bell = row_at(data, 99991002u, lot_tbl);
+        const unsigned l_effigy = row_at(data, 99991003u, lot_tbl);
+        CHECK(l_dragon && get(data, l_dragon + 44) == 62130000u);
+        CHECK(l_rat && get(data, l_rat + 44) == 62140000u && get(data, l_rat + 48) == 60536000u);
+        CHECK(l_bell && get(data, l_bell + 44) == 60980000u && get(data, l_bell + 48) == 60990000u);
+        CHECK(l_effigy && get(data, l_effigy + 44) == 60151000u && get(data, l_effigy + 48) == 62150000u);
+        // Red duelist drops 84700000 (Token of Spite), Dragon duelist drops 99991000 (Dragon Scale)
+        CHECK(get(data, row_at(data, 900000u, enemy_tbl) + 308) == 84700000u);
+        CHECK(get(data, row_at(data, 900008u, enemy_tbl) + 308) == 99991000u);
+        // Verify Iron Keep (m10_19, 4 bonfires -> 8 duel signs) & Lost Bastille (m10_16, 7 bonfires -> 14 duel signs)
+        auto gen19 = read_file("param/generatorparam_m10_19_00_00.param");
+        auto reg19 = read_file("param/generatorregistparam_m10_19_00_00.param");
+        auto reg19_next = read_file("param/generatorregistparam_m10_19_00_00.param");
+        for (unsigned i = 0; i < 4; ++i) {
+            const unsigned gr = row_at(gen19, 9850 + 2 * i);
+            const unsigned gd = row_at(gen19, 9850 + 2 * i + 1);
+            CHECK(gr && gen19.at(gr + 132) == 1 && get(gen19, gr + 8) == 99999200 + 2 * i);
+            CHECK(gd && gen19.at(gd + 132) == 1 && get(gen19, gd + 8) == 99999200 + 2 * i + 1);
+            const unsigned rr = row_at(reg19, 99999200 + 2 * i);
+            const unsigned rd = row_at(reg19, 99999200 + 2 * i + 1);
+            CHECK(rr && get(reg19, rr + 4) == 820024u && get(reg19, rr + 8) == 820004u);
+            CHECK(rd && get(reg19, rd + 4) == 820024u && get(reg19, rd + 8) == 820004u);
+            CHECK(get(reg19, rr) != get(reg19_next, rr));
+            CHECK(get(reg19, rd) != get(reg19_next, rd));
+        }
+    }
+
+    // Wave 3b: Covenants only (Bell Keepers + Rat King, Invaders off)
+    {
+        invader_configure(argv[1], 0);
+        CHECK(invader_prepare_covenants(argv[1]));
+        check_roster(16, false);
+        for (const char* bm : {"10_16", "10_19"}) {
+            auto gen = read_file(std::string("param/generatorparam_m") + bm + "_00_00.param");
+            auto reg = read_file(std::string("param/generatorregistparam_m") + bm + "_00_00.param");
+            auto reg2 = read_file(std::string("param/generatorregistparam_m") + bm + "_00_00.param");
+            const unsigned g = row_at(gen, 9994);
+            CHECK(g && get(gen, g + 8) == 99999994u && get(gen, g + 92) == 0);
+            const unsigned r = row_at(reg, 99999994u);
+            CHECK(r && get(reg, r) >= 900000u && get(reg, r) < 900016u && get(reg, r) != get(reg2, r));
+        }
+        for (const char* rm : {"10_33", "10_34"}) {
+            auto gen = read_file(std::string("param/generatorparam_m") + rm + "_00_00.param");
+            auto reg = read_file(std::string("param/generatorregistparam_m") + rm + "_00_00.param");
+            auto reg2 = read_file(std::string("param/generatorregistparam_m") + rm + "_00_00.param");
+            const unsigned g = row_at(gen, 9995);
+            CHECK(g && get(gen, g + 8) == 99999995u && get(gen, g + 92) == 0);
+            const unsigned r = row_at(reg, 99999995u);
+            CHECK(r && get(reg, r) >= 900000u && get(reg, r) < 900016u && get(reg, r) != get(reg2, r));
+        }
+    }
+
+    // Wave 3c: Full stack combined (Invaders + Sentinels + Covenants + Co-op Signs + Duel Signs = 320 personas)
+    {
+        invader_configure(argv[1], 100);
+        CHECK(invader_prepare_sentinel(1, 100));
+        CHECK(invader_prepare_covenants(argv[1]));
+        CHECK(invader_prepare_signs(argv[1], 3, 50, 3));
+        check_roster(320, true);
+        // Verify m10_16 has private invader 9998 (rolling across Red/Blood/Arbiter), Sentinel 9999,
+        // Bell Keeper 9994, Co-op signs 9800..9809, AND Duel signs 9850..9863 all coexisting cleanly!
+        std::set<unsigned> flavors;
+        for (int k = 0; k < 64; ++k) {
+            auto gen = read_file("param/generatorparam_m10_16_00_00.param");
+            flavors.insert(get(gen, row_at(gen, 9998) + 8));
+            CHECK(row_at(gen, 9994) && get(gen, row_at(gen, 9994) + 8) == 99999994u);
+            CHECK(row_at(gen, 9999) && get(gen, row_at(gen, 9999) + 8) == 99999999u);
+            CHECK(row_at(gen, 9800) && row_at(gen, 9850) && row_at(gen, 9851));
+        }
+        CHECK(flavors.count(99999996u) && flavors.count(99999997u) && flavors.count(99999998u));
+        auto reg16 = read_file("param/generatorregistparam_m10_16_00_00.param");
+        CHECK(row_at(reg16, 99999994u) && row_at(reg16, 99999996u) && row_at(reg16, 99999997u) &&
+              row_at(reg16, 99999998u) && row_at(reg16, 99999999u));
+    }
+    puts("PASS: Wave 3 duel signs (Red + Dragon), covenants (Arbiters, Blood Aura, Bell Keepers, Rat King), 320-persona full stack");
+
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));
     puts("PASS: 15 map events, repeat rolls, archetypes, localizations, frequency and off mode");

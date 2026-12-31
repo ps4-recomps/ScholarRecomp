@@ -152,3 +152,44 @@ The prepared-file tests compare original generator, location and registration pa
 On a disposable Lost Bastille save the game requested ten new signs and the four original signs. After using a Human Effigy at a bonfire the player could preview and summon RainSaint in gold. The ally stayed when there was no invader and the defender timeout was active. In a separate mixed-color run with both invasion and defender chances set to 100%, StarCrow joined and fought RedWisp. Simultaneous combat with a manually summoned ally and a defender, boss victory and quest progression remain unverified.
 
 The Ruin Sentinels gate produced no visible white sign at 2.4 m from the door. At 5 m with a 0.3 m height offset, the native prompt appeared in both tests. The player summoned FrostWisp with invasions off and BraveWolf with defenders enabled. FrostWisp remained summoned after fog entry and lost health during the fight. The capture did not establish damage dealt by the ally.
+
+## Virtual Duel Signs & Virtual Covenants (Wave 3)
+
+Windows x64, Linux x86-64 / Steam Deck, and Android ARM64 (`CUSA01589` v1.02, zero Android AOT bundle rebuild required — reuses `DS2AOT01` v2 bridge hook at `0x4ac040`).
+
+### Sign ActionButton & Role Pipeline Analysis (`eboot.bin`)
+
+Disassembly of DS2's sign interaction pipeline (`0x255350`, `0x256b70`, `0x256f30`, `0x259010`, `0x258da3..0x258f0d`) verified that offline `NpcSignContainer` natively supports hostile duel signs with zero online session gates:
+
+- `0x255350` (`0x17c4530` table): maps `role 1..4` → `sign_kind 1..4`, `role 7/9` → `sign_kind 5` (Red Sign Soapstone), and `role 13` → `sign_kind 6` (Dragon Eye).
+- `0x256b70`: maps `sign_kind 1..5` (`owner=3`) → ActionButton ID `12` (`0xc`, `"Touch Summon Sign"`), and `sign_kind 6` → ActionButton ID `44` (`0x2c`, `"Touch dragon remnants"`).
+- `0x256f30` / `NetworkParam` (#158): enforces a `1.00 m` horizontal cylinder radius (`height = 2.20 m`) around each sign.
+- `0x258da3..0x258f0d`: opens the native preview confirmation dialog (`0x5b5320`) reading the duelist's name from `EnemyParam+0x15c` (`npcmenu.fmg`) for all six sign kinds.
+
+### Virtual Duel Signs (`virtual_duel_signs = 0..3`)
+
+- Modes: `0` = Off, `1` = Red Signs (`role 7`), `2` = Dragon Eye (`role 13`), `3` = Both.
+- Placement: beside bonfires across the 19 supported co-op maps at **`+65°` (Red)** and **`-65°` (Dragon)** at **`1.85 m`** along each bonfire's approach arc, keeping signs clear of tight room corners/props and ~1.9 m away from both the bonfire and the friendly co-op sign (`0°`, `1.7 m`). Placement at untested bonfire sites remains a **hypothesis** pending playtesting.
+- Generators & Roster: private generator IDs `9850 + 2*i` (Red) and `9851 + 2*i` (Dragon), private registrations `99999200 + 2*i` (Red) and `99999201 + 2*i` (Dragon), hostile PvP AI (`820024` / `820004`), and 64 area-scaled duelist personas (8 Red + 8 Dragon per tier across 4 tiers: `0.85x`, `1.25x`, `1.70x`, `2.15x` HP).
+
+### Virtual Covenants (`virtual_covenants = 0/1`)
+
+- **Invader Factions (all 15 Virtual Invaders maps when `virtual_invaders_percent > 0`):** Adds **Blue Sentinel Arbiter** (`role 6`, reg `99999996`, 30 personas) and **Brotherhood of Blood Aura** (`role 10`, reg `99999997`, Rank-2 neon-red aura, 30 personas) variants alongside standard Dark Spirits (`role 8`, reg `99999998`). Per original DS2 rules, `sentinel_update()` triggers Way of Blue (`role 4`) defenders only for `role 8` and `role 10` invaders, never for Blue Arbiters (`6`), Bell Keepers (`11`), Rat King guardians (`12`), or voluntary duels (`7`/`13`).
+- **Territory Guardians (independent of `virtual_invaders_percent`):** Wires private cloned generators and registrations into four native territory defense maps while preserving stock encounters:
+  - **Bell Keepers (`role 11`, gen `9994`, reg `99999994`):** Belfry Luna (`m10_16`, group `111284`, cloned from gen `541`) and Belfry Sol (`m10_19`, group `111284`, cloned from gen `570`).
+  - **Rat King Guardians (`role 12`, gen `9995`, reg `99999995`):** Doors of Pharros (`m10_33`, group `118220`, cloned from gen `630`/`631`) and Grave of Saints (`m10_34`, group `118220`, cloned from gen `640`/`641`).
+- **Native Covenant Reward Drops (`ItemLotParam2_Chr` #120):**
+  - Red Sign duelist (`role 7`) & Brotherhood of Blood Aura (`role 10`): stock lot `84700000` (100% Token of Spite + Cracked Red Eye Orb).
+  - Blue Sentinel Arbiter (`role 6`): stock lot `84710000` (100% Token of Fidelity + Cracked Blue Eye Orb).
+  - Dragon Eye duelist (`role 13`): appended lot `99991000` (100% Dragon Scale).
+  - Rat King guardian (`role 12`): appended lot `99991001` (100% Rat Tail + Pharros' Lockstone).
+  - Bell Keeper (`role 11`): appended lot `99991002` (100% Titanite Chunk + Twinkling Titanite / Petrified Dragon Bone / Titanite Slab).
+  - Standard Virtual Invader (`role 8`, when covenants enabled): appended lot `99991003` (100% Human Effigy + Awestone).
+
+### Verification
+
+- **Unit tests (Windows x64 & Linux x86-64 `ds2-invader-tests`):** Verified all 320 combined personas (Invaders + Sentinels + Summon Signs + Duel Signs + Arbiters + Blood Aura + Bell Keepers + Rat King), role routing (`vonline_resolve_role`), Way of Blue intervention filtering (`sentinel_update`), regulation `ItemLotParam2_Chr` drop lots, and byte-exact preservation of stock generators/registrations across all maps.
+- **Live Hardware Verification (Lost Bastille):**
+  - **Windows x64 (`ds2-loader.exe`):** Visually verified end-to-end **Dragon Eye** (`X: Touch dragon remnants` → `WyrmFang` preview dialog → `"Invaded by dragon spirit WyrmFang!"` + live combat) and **Red Sign Soapstone** (`X: Touch Summon Sign` → `DuelRook` crimson preview dialog → `"Summoned dark spirit DuelRook."` + live combat).
+  - **Steam Deck (Linux x86-64 AppImage):** Visually verified **Dragon Eye** (`ClawBell` preview & summon), **Red Sign** (`act=12` armed beside bonfire with `Triangle: Toggle`), **Blue Sentinel Arbiter** (`"Invaded by arbiter spirit LawCrow!"` + combat + zero false Way of Blue trigger at 100%), and **Brotherhood of Blood Aura + Blue Sentinel** (`RedThorn` Rank-2 neon-red aura invasion triggering Blue Sentinel `FairSaint` `"Summoning shade..."` banner).
+  - **Galaxy S23 Ultra (Android ARM64 APK, existing `game_aot.bin`, Turnip T30):** Visually verified end-to-end **Dragon Eye** (`X: Touch dragon remnants` → `DrakeShade` Smelter Hammer preview → live combat), **Red Sign** (`act=12` armed beside bonfire with `Triangle: Toggle`), and clean runtime initialization of all four Covenant territories, Blue Arbiters, and Blood Aura invaders with zero AOT bundle rebuild. Belfry Luna/Sol and Doors of Pharros / Grave of Saints territory triggers are validated structurally in `ds2-invader-tests` and remain pending in-zone playtest captures.

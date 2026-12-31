@@ -1017,14 +1017,16 @@ int main(int argc, char **argv) {
     } else puts("Red zone: protection off (DCP_RED_ZONE=0)");
 #endif
     if (known_build) {
-        int mode = 0, chance = 0, signs = 0, gold = 0;
+        int mode = 0, chance = 0, signs = 0, gold = 0, duels = 0, covenants = 0;
         const char *test = getenv("DCP_BASTILLE_SPIKE");
         if (runtime_vonline_enabled() && !(test && !strcmp(test, "1"))) {
             mode = dcp_sentinel_mode(settings_file, &chance);
             signs = dcp_sign_mode(settings_file, &gold);
+            duels = dcp_duel_sign_mode(settings_file);
+            covenants = dcp_covenant_mode(settings_file);
         }
         code_used+=runtime_ds2_hooks(image,size,entry,code+code_used,code_room-code_used,
-                                    mode, chance, app0, signs, gold);
+                                    mode, chance, app0, signs, gold, duels, covenants);
     }
     protect(code,code_room,5);
     protect(traps, round_page((import_count + 1) * 32), 5);

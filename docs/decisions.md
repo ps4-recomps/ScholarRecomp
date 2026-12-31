@@ -30,7 +30,9 @@ Irreversible or expensive choices for `ds2-sotfs`, newest last.
 
 **Decision:** Rename user-facing binaries (`ds2-loader`), settings (`ds2.ini`), logs (`ds2port_*.log`), launcher branding, and game profiles to Dark Souls II: SotFS, while keeping internal `dcp_*` / `DCP_*` / `dcpgpu` symbols intact to avoid gratuitous churn and simplify porting upstream fixes from `d3` / `shadPS4`.
 
-## D5 — Offline-only runtime; `libSceAvPlayer` stubbed first (accepted, 2026-12-29)
+## D5 — Initial offline runtime and video stubs (2026-12-29)
+
+D9 and D11 cover native video playback. D12 adds local online simulation alongside the offline runtime.
 
 **Decision:** All PSN / matchmaking / signaling / voice-chat libraries stay offline-stubbed (`src/runtime_offline.c`, extended with `libSceNpSignaling`, `libSceNpCommon`, `libSceAudioIn`). `libSceAvPlayer` (16 imports, used only for `movie/prologue.mp4`) is stubbed in `src/runtime_avplayer.c` for Phase 0 bring-up and replaced with native decoding (VideoToolbox / MediaCodec / FFmpeg) in a later phase.
 
@@ -100,3 +102,9 @@ Irreversible or expensive choices for `ds2-sotfs`, newest last.
 - Serve **1,061 curated soapstone messages** across all 27 playable areas (`src/vonline_messages_data.inc`) with per-visit randomized subset sampling, rating updates, and local persistence of player-written messages (`<user_dir>/vonline_messages.bin`).
 - Serve **White-Phantom Player Ghosts** (`0x03B1` / `0x03B2`, using PS4 DS2's `RequestGetGhostDataListResponse` field `2`) and **Bloodstains + Pool of Blood Death Replays** (`0x0391` / `0x0392` / `0x0400` / `0x0393`, rewriting embedded `player_id` at bloodstain metadata offset `+4` so locally recorded stains aren't filtered out as self-deaths) synthesized procedurally in C from **64 verified DS2 Fashion Souls armor & weapon loadouts** across all 27 areas, mixed seamlessly with player-recorded ghosts/stains (`vonline_ghosts.bin`, `vonline_stains.bin`).
 - Expose live per-feature toggles (`virtual_online_messages`, `virtual_online_ghosts`, `virtual_online_bloodstains`) in `ds2.ini`, the Launcher Gameplay page, and the In-Game Overlay. Keep real multiplayer / PSN / matchmaking strictly out of scope.
+
+## D13 — Native Virtual Invaders for existing Forlorn encounters (2026-12-31)
+
+Use the game's Forlorn event groups and enemy AI for hostile phantoms. The local ghost service provides recordings for ambient playback and cannot drive combat. Limit substitutions to the [15 maps with identified triggers](01-research.md#virtual-invaders). Keep the original game files intact by serving replacements through the [runtime file layer](architecture.md#5-virtual-online-and-native-encounters).
+
+Default `virtual_invaders_percent` to 0 so existing players retain stock encounters. A nonzero setting replaces the normal lottery on supported maps and takes effect on restart with Virtual Online enabled. Rolls follow script loads, so a bonfire rest does not guarantee another encounter. Returning to stock settings cannot undo saved outcomes.

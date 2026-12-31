@@ -31,7 +31,21 @@ INSTALL & PLAY
 4. Press Insert (or R3 + L2 on a controller) to open the in-game settings menu
    (resolution scale, FSR 1.0 / GSR 2 upscaling, 30/40/60 FPS cap, button
    prompts, FPS counter). Press F11 for Borderless Fullscreen.
-5. Online play is disabled (offline single-player only).
+
+VIRTUAL ONLINE AND VIRTUAL INVADERS
+-----------------------------------
+The game stays single-player. Virtual Online runs locally by default and
+adds messages, ghosts and bloodstains. Choose Offline in Gameplay and
+restart to disable these features. No internet connection is required.
+
+Virtual Invaders is experimental and off by default. Back up your save
+first. Native encounters can affect Forlorn progression. With Virtual
+Online enabled, choose 25%, 50%, 75% or 100% in Gameplay and restart.
+
+Each time a supported area reloads its event script, the game rolls for
+one encounter with a randomized name and loadout. There are 15 supported
+areas. Even at 100%, you must enter the selected zone and meet the game's
+invasion conditions. Choose Off and restart to restore stock encounters.
 
 
 LICENSE

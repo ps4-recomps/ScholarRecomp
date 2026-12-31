@@ -51,7 +51,7 @@ Keeping the inherited **x86-64 native loader** (`src/loader.c`) alongside the **
 
 ---
 
-## 3. CPU Static Lifting Architecture (Decision Area for Phase 1)
+## 3. CPU Static Lifting Architecture
 
 DS2's `eboot.bin` gives us **117,621 `.eh_frame_hdr` FDEs** covering 24.90 MB of clean, unobfuscated code, with **691,735 AVX1 (`v*`) instructions** and **1,443 `lock` atomics**. The two bundled PRXs (`libc.prx`: 2,164 FDEs, `libSceFios2.prx`: 650 FDEs) are small enough to lift with the same pipeline (or HLE `libc` where host libc semantics match).
 
@@ -64,6 +64,8 @@ Three viable lifting strategies are tracked for [D3](decisions.md):
 | **C. x86-64 → Portable C** | `bloodborne-recomp` | Human-inspectable generated code; any C compiler builds it for macOS/Android/iOS. | Same heavy Clang compile-time / code-bloat cost as LLVM IR unless aggressively partitioned; `EFLAGS` and 256-bit YMM ops are verbose in C. |
 
 **Chosen direction ([D6](decisions.md)):** Build **`ds2-recomp`** (`recomp/`, C++20 + Zydis) using **Option A (Direct x86-64 → ARM64 AOT assembly lifting)** consuming `DCPBOOT1` (`boot.bin`) directly and emitting sharded ARM64 `.s` units + O(1) indirect-branch dispatch table + universal HLE trampoline glue, while keeping the runtime boundary (`src/guest_exec.h`) backend-agnostic.
+
+Android uses the [in-process encoder](decisions.md#d10--zero-game-code-apk-via-in-process-aarch64-encoder-ds2aot01--on-device-android-builder-accepted-2026-12-29) to build `game_aot.bin` on the device. Assembly output remains available for diagnostics.
 
 ### Pinned ARM64 Guest Execution ABI (`D6`)
 * **GPRs:** `X0..X15` hold `RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8..R15` (guest stack lives in `X4`, decoupled from native `SP` so guest red-zones and unaligned pushes never touch the host stack). `X18` is never touched (Apple Silicon / Android safe). `X16, X17, X24, X25` are scratch; `X26` = guest `image_base` (PIE-safe); `X27` = guest TLS base (`gs:[0]` lowers to 1 `mov`); `X28` = `GuestContext*`.
@@ -93,5 +95,17 @@ PS4 GCN GPU descriptors encode **40-bit guest addresses (< 1 TiB)**, and the dir
 
 ### Audio, Video & Input
 * **Audio:** `src/runtime_audio.c` (SDL3 audio) + `src/runtime_ajm.c` (LibAtrac9) are already portable C across Windows, Linux, macOS, Android, and iOS.
-* **Video (`libSceAvPlayer`):** Stubbed in Phase 0 (`src/runtime_avplayer.c`). For full playback of `movie/prologue.mp4` (H.264/AAC): VideoToolbox on macOS/iOS, MediaCodec on Android, FFmpeg on desktop/Steam Deck.
+* **Video (`libSceAvPlayer`)** decodes the H.264/AAC prologue through Android MediaCodec or FFmpeg on Linux and Steam Deck. Windows uses FFmpeg when available and falls back to the stub. VideoToolbox is planned for Apple platforms.
 * **Input:** SDL3 gamepad (`src/runtime_pad.c`) natively covers DualSense/Xbox/MFi/Steam Deck; add an on-screen touch controller overlay (ImGui/SDL3 touch) for Android and iOS.
+
+## 5. Virtual Online and native encounters
+
+At startup, the desktop loader and Android APK select the offline stubs or the local services in `src/runtime_vonline.c`. Each Virtual Online instance gets its own loopback login port. The standalone Android CPU and GPU diagnostics stay offline.
+
+The local server supplies messages, ghost recordings and death replays. Virtual Invaders uses a separate path. When enabled, `src/vonline_invaders.cpp` prepares an in-memory roster and validates the expected regulation and map files. A setup failure leaves stock files in use. The file layer in `src/runtime_file.c` gives each open handle a stable snapshot so seeks and repeated reads see the same data.
+
+- Opening a map's generator registration selects one of its four opponents, avoiding the previous selection.
+- Opening its event script rolls the configured chance and picks a trigger. The game handles eligibility, arrival, AI and combat.
+- Closing the file releases the snapshot. Restarting rebuilds the roster. The game can still autosave encounter outcomes.
+
+See the [player settings](../README.md#virtual-online) and [map inventory and verification limits](01-research.md#virtual-invaders).

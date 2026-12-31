@@ -63,7 +63,21 @@ PLAYING
   layouts at any time.
 - To reopen the launcher after disabling "Show this launcher", pass --launcher
   (or hold Shift on X11 when starting).
-- Online play is disabled (offline single-player only).
+
+VIRTUAL ONLINE AND VIRTUAL INVADERS
+-----------------------------------
+The game stays single-player. Virtual Online runs locally by default and
+adds messages, ghosts and bloodstains. Choose Offline in Gameplay and
+restart to disable these features. No internet connection is required.
+
+Virtual Invaders is experimental and off by default. Back up your save
+first. Native encounters can affect Forlorn progression. With Virtual
+Online enabled, choose 25%, 50%, 75% or 100% in Gameplay and restart.
+
+Each time a supported area reloads its event script, the game rolls for
+one encounter with a randomized name and loadout. There are 15 supported
+areas. Even at 100%, you must enter the selected zone and meet the game's
+invasion conditions. Choose Off and restart to restore stock encounters.
 
 
 WHERE THINGS ARE

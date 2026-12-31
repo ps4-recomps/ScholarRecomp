@@ -20,12 +20,34 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
 - **Live Upscaling & Frame Pacing (`Insert` or `R3 + L2`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
-- **Virtual Online Mode (100% Local, Optional):** Runs a self-contained in-process C11 FRPG2 server bound strictly to `127.0.0.1` (zero external network traffic; [D12](docs/decisions.md)) that brings Dark Souls II's ambient asynchronous online features back to life:
-  - **1,061 curated soapstone messages** across all 27 playable areas with per-visit randomized subset sampling, ratings, and local persistence for player-written messages (`<user_dir>/vonline_messages.bin`).
-  - **Ambient White-Phantom Player Ghosts** and **Bloodstains / Pool of Blood Death Replays** synthesized procedurally from **64 verified DS2 Fashion Souls armor & weapon loadouts** across all 27 areas, seamlessly mixed with your own recorded ghosts and deaths (`vonline_ghosts.bin`, `vonline_stains.bin`).
-  - Toggle **Online mode** (`Virtual Online` / `Offline` — strictly offline via `src/runtime_offline.c` as before) in the Launcher or In-Game Overlay, plus live individual toggles for **Soapstone messages**, **Player ghosts**, and **Bloodstains** (`ds2.ini` / Gameplay page / `Insert` or `R3+L2` overlay).
-  - **Virtual Invaders** replaces Forlorn encounters in [15 areas](docs/01-research.md#virtual-invaders) with local red phantoms using randomized names and equipment. Enable Virtual Online, choose **25%, 50%, 75% or 100%** in Gameplay and restart. **Off** (default) keeps stock encounters. The chance applies each time the game loads the area's event script. Even at 100%, you must enter the selected zone and meet the game's invasion conditions. Native combat can affect your save. Back it up before trying this experimental feature.
+- **[Virtual Online](#virtual-online)** adds local messages, ghosts and bloodstains across 27 areas. Enable **Virtual Invaders** to fight randomized red phantoms in 15 of them.
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
+
+## Virtual Online
+
+The game stays single-player. Virtual Online runs on your device at `127.0.0.1` and needs no internet connection, PSN account or other players. Choose **Gameplay → Online mode** in the launcher or open the overlay with **Insert** or **R3 + L2**.
+
+| Setting | Default | Takes effect |
+|---|---|---|
+| Online mode | Virtual Online | On restart. Choose Offline to disable all local online features. |
+| Soapstone messages | On | Immediately |
+| Player ghosts | On | Immediately |
+| Bloodstains | On | Immediately |
+| Virtual Invaders | Off | On restart, with Virtual Online enabled |
+
+Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
+
+### Virtual Invaders
+
+**Back up your save before trying this experimental feature.** These encounters use the game's combat and autosave systems. They can affect normal Forlorn progression.
+
+1. In **Gameplay**, select **Virtual Online** and set **Virtual Invaders** to **25%, 50%, 75% or 100%**.
+2. Restart the game and enter a [supported area](docs/01-research.md#virtual-invaders).
+3. Explore the area. A successful roll selects one native Forlorn trigger. Even at 100%, you must enter that zone and meet the game's invasion conditions.
+
+The game rolls again when it reloads the area's event script. Resting at a bonfire may keep the area loaded. Each launch draws from 256 names and 64 loadouts, with four opponents per area. Set the chance to **Off** and restart to restore stock encounters.
+
+Windows testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps. Repeated victories in one playthrough and progression effects still need testing.
 
 ## Building from Source
 
@@ -45,8 +67,8 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Pluggable execution architecture (native x86-64 oracle + AOT ARM64 static lifter), PAL, and GPU strategy |
 | [docs/03-plan.md](docs/03-plan.md) | Phased roadmap and completed milestones |
-| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D12`) |
-| [docs/01-research.md](docs/01-research.md) | Binary evaluation, import & opcode inventory |
+| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D13`) |
+| [docs/01-research.md](docs/01-research.md) | Binary inventory, supported invasion maps and test procedures |
 | [docs/hashes.md](docs/hashes.md) | Expected input package and extracted binary SHA-256 hashes |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Upstream lineage and third-party attributions |
 

@@ -20,7 +20,7 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
 - **Live Upscaling & Frame Pacing (`Insert` or `R3 + L2`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
-- **[Virtual Online](#virtual-online)** adds local messages, ghosts and bloodstains across 27 areas. Enable **Virtual Invaders** to fight randomized red phantoms in 15 of them. On Windows, **[Virtual Blue Sentinels](#virtual-blue-sentinels-windows)** can come to your aid.
+- **[Virtual Online](#virtual-online)** adds local messages, ghosts and bloodstains across 27 areas. Enable **Virtual Invaders** to fight randomized red phantoms in 15 of them. On Windows and Android, **[Virtual Blue Sentinels](#virtual-blue-sentinels)** can come to your aid.
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
 
 ## Virtual Online
@@ -34,8 +34,8 @@ The game stays single-player. Virtual Online runs on your device at `127.0.0.1` 
 | Player ghosts | On | Immediately |
 | Bloodstains | On | Immediately |
 | Virtual Invaders | Off | On restart, with Virtual Online enabled |
-| Virtual Blue Sentinels (Windows) | Off | On restart, with Virtual Invaders enabled |
-| Sentinel summon chance (Windows) | 100% | On restart |
+| Virtual Blue Sentinels | Off | On restart, with Virtual Invaders enabled |
+| Sentinel summon chance | 100% | On restart |
 
 Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
 
@@ -53,13 +53,15 @@ Windows and Android testing confirmed combat in Lost Bastille and Dragon Aerie. 
 
 **Android graphics tip** — On the Galaxy S23 Ultra running Android 15, the stock Adreno driver failed to create a graphics pipeline in Lost Bastille. Turnip T23 and R8 showed a black screen. If you see these symptoms, select Turnip T30 in the launcher and restart the app.
 
-### Virtual Blue Sentinels (Windows)
+### Virtual Blue Sentinels
 
-Enable Virtual Online and Virtual Invaders, then choose **Virtual Blue Sentinels** in **Gameplay**. **Always** allows help regardless of covenant. **Way of Blue** requires membership when the invasion begins. **Off** disables defenders.
+Android users upgrading from an earlier build need to rebuild the local game code once in the launcher.
+
+On Windows or Android, enable Virtual Online and Virtual Invaders, then choose **Virtual Blue Sentinels** in **Gameplay**. **Always** allows help regardless of covenant. **Way of Blue** requires membership when the invasion begins. **Off** disables defenders.
 
 Set **Sentinel summon chance** to **25%, 50%, 75% or 100%** and restart. This roll is separate from invasion frequency. With both settings at 50%, roughly one in four map loads will pass both rolls.
 
-All 15 Virtual Invaders areas support defenders. If a red phantom is still present after eight seconds, an eligible defender arrives with a randomized name and equipment. The game uses its co-op AI and summon messages. The surviving defender returns home after the invasion. [Windows test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
+All 15 Virtual Invaders areas support defenders. If a red phantom is still present after eight seconds, an eligible defender arrives with a randomized name and equipment. The game uses its co-op AI and summon messages. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
 
 ## Building from Source
 

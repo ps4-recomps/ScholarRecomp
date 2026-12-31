@@ -56,9 +56,9 @@ std::vector<SignSite> sign_sites(const std::filesystem::path& root, const std::s
                 if (gate ? (!doors.contains(key) || doors.at(key) != 1) : !fires.contains(key)) continue;
                 // Place on the approach side, leaving the interaction point clear.
                 float yaw = get<float>(b, p + 32), angle = yaw * 0.01745329252f;
-                float distance = gate ? -2.4f : 1.7f;
+                float distance = gate ? -5.0f : 1.7f;
                 float x = get<float>(b, p + 16) - ox + distance * std::sin(angle);
-                float y = get<float>(b, p + 20) - oy + 0.1f;
+                float y = get<float>(b, p + 20) - oy + (gate ? 0.3f : 0.1f);
                 float z = get<float>(b, p + 24) - oz + distance * std::cos(angle);
                 require(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
                 sites.push_back({id, gate, x, y, z, yaw});

@@ -35,6 +35,7 @@ The game stays single-player. Virtual Online runs on your device at `127.0.0.1` 
 | Bloodstains | On | Immediately |
 | Virtual Invaders | Off | On restart, with Virtual Online enabled |
 | Virtual Blue Sentinels | Off | On restart, with Virtual Invaders enabled |
+| [Virtual Summon Signs](#virtual-summon-signs) (Windows) | Off | On restart, with Virtual Online enabled |
 | Sentinel summon chance | 100% | On restart |
 
 Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
@@ -52,6 +53,14 @@ The game rolls again when it reloads the area's event script. Resting at a bonfi
 Windows and Android testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps. Repeated victories in one playthrough and progression effects still need testing.
 
 **Android graphics tip** — On the Galaxy S23 Ultra running Android 15, the stock Adreno driver failed to create a graphics pipeline in Lost Bastille. Turnip T23 and R8 showed a black screen. If you see these symptoms, select Turnip T30 in the launcher and restart the app.
+
+### Virtual Summon Signs
+
+On Windows, enable **Virtual Online** in **Gameplay**, then set **Virtual Summon Signs** to **Bonfires**, **Boss gates** or **Both**. Restart the game. You can leave Virtual Invaders off.
+
+In human form, look for a sign near the bonfire or on the approach to the fog. Touch it to preview the ally and confirm to summon. Use a Human Effigy first if hollow. Native summon restrictions still apply.
+
+**Gold phantom chance** sets the share of new signs that roll gold at startup. The default is 50%. Choose 0% for all white or 100% for all gold. Names and loadouts shuffle when the map loads. Existing signs keep their own characters. With Virtual Blue Sentinels enabled, the game calls gold allies shades. [Placement and test coverage](docs/01-research.md#friendly-summon-sign-investigation).
 
 ### Virtual Blue Sentinels
 

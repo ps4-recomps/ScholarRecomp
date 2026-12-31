@@ -107,4 +107,5 @@ See the [architecture overview](architecture.md), [decision log](decisions.md) a
 ### Friendly summon signs
 
 * ☑ [Windows feasibility test](01-research.md#friendly-summon-sign-investigation) for white and gold previews and summons with a randomized persona.
-* ☐ Test additional signs at bonfires and boss gates while preserving native signs and Blue Sentinel behavior.
+* ☑ [Virtual Summon Signs on Windows](01-research.md#virtual-summon-signs-on-windows) with randomized allies, placement options and gold chance. Verified a gold bonfire summon and white Ruin Sentinels gate summons, stock requests and a separate defender fight in Lost Bastille.
+* ☐ Verify remaining placements, simultaneous defender and ally combat, boss victory and quest progression.

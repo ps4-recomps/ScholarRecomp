@@ -47,7 +47,9 @@ Each visit samples from 1,061 curated messages. White phantoms and bloodstain re
 
 The game rolls again when it reloads the area's event script. Resting at a bonfire may keep the area loaded. Each launch draws from 256 names and 64 loadouts, with four opponents per area. Set the chance to **Off** and restart to restore stock encounters.
 
-Windows testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps. Repeated victories in one playthrough and progression effects still need testing.
+Windows and Android testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps. Repeated victories in one playthrough and progression effects still need testing.
+
+**Android graphics tip** — On the Galaxy S23 Ultra running Android 15, the stock Adreno driver failed to create a graphics pipeline in Lost Bastille. Turnip T23 and R8 showed a black screen. If you see these symptoms, select Turnip T30 in the launcher and restart the app.
 
 ## Building from Source
 

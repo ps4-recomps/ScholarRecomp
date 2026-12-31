@@ -109,3 +109,11 @@ Enemy references alone are insufficient. m10_15 uses related enemies in torch ev
 The loader supplies in-memory copies of game files. It appends 60 EnemyParam rows starting at 900000, with NPC status and name IDs starting at 8981 (enemy row offsets +16 and +348). Each launch shuffles 256 possible names and 64 gear sets. Each map gets four distinct opponents. Consecutive registration opens select different opponents. The map script skips the cached lottery but retains region and multiplayer checks. To allow later rolls, the overlay clears the associated flag at generator offset +92 and omits the completion write following the m10_23 summon. The original files stay intact. The game still autosaves.
 
 For a reproducible Windows check, build the optional `ds2-invader-tests` target and pass the prepared game directory as its only argument. With `DCP_INVADER_SEED=47` the audit exercised 128 reloads per map, every zone, all 12 installed name tables and 512 rolls per intermediate rate. It checks generated inputs without running the game. Windows gameplay on isolated saves showed native announcements and attacks in Lost Bastille and Dragon Aerie. Verify repeat invasions after victory, rewards and progression on disposable saves before relying on them.
+
+### Android verification
+
+On ARM64, Matching2 supplies guest addresses for the context and world-list callbacks. The original direct call faulted at guest offset `0xcaca60` on login. The AOT bridge now passes all six SysV integer arguments, including the response and user pointers in R8 and R9.
+
+On Android 15 (Adreno 740, Turnip T30), the local server handled login and message-list requests and served ghost and bloodstain data. Separate Lost Bastille test launches with `virtual_invaders_percent=100` and seeds 75 and 87 showed RedThorn and DuskDrake respectively, with different gear and visible damage. Seed 47 at 25% skipped the encounter. These are deterministic examples. The ARM64 audit covers the rate distribution separately.
+
+A separate disposable save positioned at the Dragon Aerie trigger produced LostWolf with loadout 17 at 100% and seed 87. The game displayed the invasion banner and the phantom attacked. These tests used copies of saves positioned for the encounters. They do not establish natural traversal or repeated victories on one save.

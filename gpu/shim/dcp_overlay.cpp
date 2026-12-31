@@ -365,6 +365,15 @@ void OverlayTab() {
 #if defined(_WIN32) || defined(__ANDROID__)
         static const char* const modes[] = {"Off", "Always", "Way of Blue"};
         static const int mode_values[] = {0, 1, 2};
+#ifdef _WIN32
+        static const char* const sites[] = {"Off", "Bonfires", "Boss gates", "Both"};
+        static const int site_values[] = {0, 1, 2, 3};
+        static const char* const gold[] = {"0%", "25%", "50%", "75%", "100%"};
+        ChoiceRow("Virtual Summon Signs", s.sign_mode, sites, site_values, 4,
+                  "Adds friendly signs in human form. Requires Virtual Online and a restart.");
+        ChoiceRow("Gold phantom chance", s.sign_gold, gold, percentages, 5,
+                  "Other virtual signs summon white phantoms. Restart to apply.");
+#endif
         ChoiceRow("Virtual Blue Sentinels", s.sentinel_mode, modes, mode_values, 3,
                   "Requires Virtual Invaders. Always allows any covenant. Way of Blue requires membership. Restart to apply.");
         ChoiceRow("Sentinel summon chance", s.sentinel_percent, chances + 1, percentages + 1, 4,

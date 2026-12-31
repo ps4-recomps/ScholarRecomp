@@ -62,6 +62,9 @@ int dcp_text_language(const char *settings_file);
 int dcp_virtual_online(const char *settings_file);
 int dcp_invader_chance(const char *settings_file);
 #if defined(_WIN32) || defined(__ANDROID__)
+#ifdef _WIN32
+int dcp_sign_mode(const char *settings_file, int *gold);
+#endif
 int dcp_sentinel_mode(const char *settings_file, int *chance);
 #endif
 

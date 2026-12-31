@@ -100,6 +100,14 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         const int percent = ParseInt(value, 0);
         v.virtual_invaders_percent = percent >= 0 && percent <= 100 && percent % 25 == 0 ? percent : 0;
 #if defined(_WIN32) || defined(__ANDROID__)
+#ifdef _WIN32
+    } else if (key == "virtual_summon_signs") {
+        const int mode = ParseInt(value, 0);
+        v.sign_mode = mode >= 0 && mode <= 3 ? mode : 0;
+    } else if (key == "virtual_summon_gold_percent") {
+        const int chance = ParseInt(value, 50);
+        v.sign_gold = chance >= 0 && chance <= 100 && chance % 25 == 0 ? chance : 50;
+#endif
     } else if (key == "virtual_blue_sentinels") {
         const int mode = ParseInt(value, 0);
         v.sentinel_mode = mode == 1 || mode == 2 ? mode : 0;
@@ -344,6 +352,10 @@ bool Save() {
         {"virtual_online_bloodstains", flag(v.virtual_online_bloodstains)},
         {"virtual_invaders_percent", std::to_string(v.virtual_invaders_percent.load())},
 #if defined(_WIN32) || defined(__ANDROID__)
+#ifdef _WIN32
+        {"virtual_summon_signs", std::to_string(v.sign_mode.load())},
+        {"virtual_summon_gold_percent", std::to_string(v.sign_gold.load())},
+#endif
         {"virtual_blue_sentinels", std::to_string(v.sentinel_mode.load())},
         {"virtual_blue_sentinels_percent", std::to_string(v.sentinel_percent.load())},
 #endif

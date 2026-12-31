@@ -53,6 +53,10 @@ constexpr ManagedSetting kManagedSettings[] = {
     {kVirtualOnlineBloodstainsKey, "1"},
     {kInvaderChanceKey, "0"},
 #if defined(_WIN32) || defined(__ANDROID__)
+#ifdef _WIN32
+    {kSignModeKey, "0"},
+    {kSignGoldKey, "50"},
+#endif
     {kSentinelModeKey, "0"},
     {kSentinelChanceKey, "100"},
 #endif
@@ -88,7 +92,8 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     const auto one_of = [&](std::initializer_list<std::string_view> values) {
         return std::find(values.begin(), values.end(), value) != values.end();
     };
-    if (key == kInvaderChanceKey) return one_of({"0", "25", "50", "75", "100"});
+    if (key == kSignModeKey) return one_of({"0", "1", "2", "3"});
+    if (key == kInvaderChanceKey || key == kSignGoldKey) return one_of({"0", "25", "50", "75", "100"});
     if (key == kSentinelModeKey) return one_of({"0", "1", "2"});
     if (key == kSentinelChanceKey) return one_of({"25", "50", "75", "100"});
     if (key == kDisplayModeKey) {
@@ -264,6 +269,14 @@ extern "C" int dcp_invader_chance(const char* settings_file) {
 }
 
 #if defined(_WIN32) || defined(__ANDROID__)
+#ifdef _WIN32
+extern "C" int dcp_sign_mode(const char* settings_file, int* gold) {
+    using namespace dcp;
+    const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));
+    *gold = std::atoi(settings.Get(kSignGoldKey, "50").c_str());
+    return std::atoi(settings.Get(kSignModeKey, "0").c_str());
+}
+#endif
 extern "C" int dcp_sentinel_mode(const char* settings_file, int* chance) {
     using namespace dcp;
     const LauncherSettings settings(PathFromUtf8(settings_file ? settings_file : ""));

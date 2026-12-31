@@ -87,6 +87,8 @@ _Static_assert(sizeof(GuestContext) == DS2_CTX_SIZE, "GuestContext size");
 
 /* Implemented by the ARM64 AOT runtime (recomp/runtime/aot_runtime.c + aot_trampoline.S). */
 uint64_t ds2_aot_call(uintptr_t guest_fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
+uint64_t ds2_aot_call6(uintptr_t guest_fn, uint64_t a0, uint64_t a1, uint64_t a2,
+                       uint64_t a3, uint64_t a4, uint64_t a5);
 void ds2_aot_set_tls_base(void *tcb);
 
 static inline uint64_t guest_exec_call0(uintptr_t fn) {

@@ -1,6 +1,6 @@
-/* Opt-in virtual-online runtime shim (DCP_VIRTUAL_ONLINE=1).
+/* Local virtual-online runtime shim (DCP_VIRTUAL_ONLINE overrides launcher settings).
  *
- * When disabled (the default), runtime_vonline_resolve() returns 0 and the console stays
+ * When disabled, runtime_vonline_resolve() returns 0 and the console stays
  * strictly offline via runtime_services.c + runtime_offline.c.
  *
  * When enabled, presents a signed-in local PSN user + connected NetCtl + real loopback-only
@@ -8,6 +8,7 @@
  * so DS2 can talk to a local FRPG2 mock server for ambient online features (messages, etc.). */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "guest_exec.h"
 #include "vonline_crypto.h"
 #include "vonline_server.h"
 #include <stdio.h>
@@ -1037,12 +1038,21 @@ static ABI int32_t vo_np_check_cb(void) {
     if (!logged++) puts("VOnline: sceNpCheckCallback called");
     if (m2_ctx_pending > 0 && --m2_ctx_pending == 0 && m2_ctx_cb) {
         printf("VOnline: firing Matching2 CONTEXT_EVENT_STARTED (ctx=%u, event=0x6f02)\n", (unsigned)m2_ctx_id);
+#ifdef DCP_AOT_BACKEND
+        ds2_aot_call6((uintptr_t)m2_ctx_cb, m2_ctx_id, 0x6f02, 0, 0, (uintptr_t)m2_ctx_arg, 0);
+#else
         m2_ctx_cb(m2_ctx_id, 0x6f02, 0, 0, m2_ctx_arg);
+#endif
     }
     if (m2_world_pending > 0 && --m2_world_pending == 0 && m2_req_cb) {
         printf("VOnline: firing Matching2 GetWorldInfoList response (ctx=%u, req=%u, event=0x0002)\n",
                (unsigned)m2_ctx_id, (unsigned)m2_world_req_id);
+#ifdef DCP_AOT_BACKEND
+        ds2_aot_call6((uintptr_t)m2_req_cb, m2_ctx_id, m2_world_req_id, 0x0002, 0,
+                      (uintptr_t)&vo_m2_world_resp, (uintptr_t)m2_req_arg);
+#else
         m2_req_cb(m2_ctx_id, m2_world_req_id, 0x0002, 0, &vo_m2_world_resp, m2_req_arg);
+#endif
     }
     return 0;
 }

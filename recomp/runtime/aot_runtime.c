@@ -68,6 +68,11 @@ void *ds2_aot_lookup_offset(uint64_t guest_offset) {
 }
 
 uint64_t ds2_aot_call(uintptr_t guest_fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
+    return ds2_aot_call6(guest_fn, a0, a1, a2, a3, 0, 0);
+}
+
+uint64_t ds2_aot_call6(uintptr_t guest_fn, uint64_t a0, uint64_t a1, uint64_t a2,
+                       uint64_t a3, uint64_t a4, uint64_t a5) {
     uint64_t off = (uint64_t)guest_fn - g_image_base;
     void *native_fn = ds2_aot_lookup_offset(off);
     if (!native_fn) {
@@ -107,11 +112,13 @@ uint64_t ds2_aot_call(uintptr_t guest_fn, uint64_t a0, uint64_t a1, uint64_t a2,
         ctx.gpr[4] = (ctx.guest_stack_base + ctx.guest_stack_size - 64ULL) & ~15ULL;
     }
 
-    /* SysV AMD64 integer args: RDI=gpr[7], RSI=gpr[6], RDX=gpr[2], RCX=gpr[1] */
+    /* SysV AMD64 integer arguments: RDI, RSI, RDX, RCX, R8, R9. */
     ctx.gpr[7] = a0;
     ctx.gpr[6] = a1;
     ctx.gpr[2] = a2;
     ctx.gpr[1] = a3;
+    ctx.gpr[8] = a4;
+    ctx.gpr[9] = a5;
 
     GuestContext *prev = tl_ctx;
     tl_ctx = &ctx;

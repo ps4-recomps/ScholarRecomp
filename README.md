@@ -20,7 +20,7 @@ A static recompilation and native port of **Dark Souls II: Scholar of the First 
 - **Unified Cross-Platform Launcher (`launcher/`):** Single SDL3 + Dear ImGui launcher shared across Android, Steam Deck / Linux, and Windows for `.pkg` installation, on-device ARM64 compilation, custom Turnip driver selection, and graphics/control settings (`ds2.ini`).
 - **Live Upscaling & Frame Pacing (`Insert` or `R3 + L2`):** Live internal resolution presets (`1080p` / `900p` / `720p` / `600p` / `540p`), FP16 fragment **AMD FSR 1.0 + RCAS**, **Snapdragon GSR 2** pre-UI temporal upscaling (keeping HUD at native 1080p), and `30 / 40 / 60 / 120 FPS` caps with display refresh-rate matching.
 - **Native Cutscene Decoding:** Hardware `libmediandk` on Android and minimal static LGPL FFmpeg on Linux / Steam Deck for `movie/prologue.mp4` (1080p H.264 NV12 + 6-channel 48 kHz AAC).
-- **[Virtual Online](#virtual-online)** adds local messages, ghosts and bloodstains across 27 areas. Enable **Virtual Invaders** to fight randomized red phantoms in 15 of them. On Windows and Android, **[Virtual Blue Sentinels](#virtual-blue-sentinels)** can come to your aid.
+- **[Virtual Online](#virtual-online)** adds local messages, ghosts, bloodstains, **Virtual Invaders**, **[Virtual Blue Sentinels](#virtual-blue-sentinels)**, and **[Virtual Summon Signs](#virtual-summon-signs)** across Windows, Linux / Steam Deck, and Android.
 - **Custom Button Prompts:** Supports PlayStation, Xbox (`A/B/X/Y`), and Nintendo (`B/A/Y/X`) layouts generated locally from your own files via `tools/build_button_prompts.py`.
 
 ## Virtual Online
@@ -35,42 +35,43 @@ The game stays single-player. Virtual Online runs on your device at `127.0.0.1` 
 | Bloodstains | On | Immediately |
 | Virtual Invaders | Off | On restart, with Virtual Online enabled |
 | Virtual Blue Sentinels | Off | On restart, with Virtual Invaders enabled |
-| [Virtual Summon Signs](#virtual-summon-signs) (Windows) | Off | On restart, with Virtual Online enabled |
 | Sentinel summon chance | 100% | On restart |
+| [Virtual Summon Signs](#virtual-summon-signs) | Off | On restart, with Virtual Online enabled |
+| Gold phantom chance | 50% | On restart, with Virtual Summon Signs enabled |
 
 Each visit samples from 1,061 curated messages. White phantoms and bloodstain replays use 64 equipment sets. Your own messages, ghost recordings and death replays stay in your user folder.
 
 ### Virtual Invaders
 
-**Back up your save before trying this experimental feature.** These encounters use the game's combat and autosave systems. They can affect normal Forlorn progression.
+**Back up your save before trying this experimental feature.** Virtual Invaders spawn through private cloned generators (`9998`) and registrations (`99999998`) so vanilla Forlorn generators, registrations, and defeat trackers stay intact; the game still autosaves normally.
 
 1. In **Gameplay**, select **Virtual Online** and set **Virtual Invaders** to **25%, 50%, 75% or 100%**.
 2. Restart the game and enter a [supported area](docs/01-research.md#virtual-invaders).
 3. Explore the area. A successful roll selects one native Forlorn trigger. Even at 100%, you must enter that zone and meet the game's invasion conditions.
 
-The game rolls again when it reloads the area's event script. Resting at a bonfire may keep the area loaded. Each launch draws from 256 names and 64 loadouts, with four opponents per area. Set the chance to **Off** and restart to restore stock encounters.
+The game rolls again when it reloads the area's event script. Resting at a bonfire may keep the area loaded. Each launch draws from 256 names and 64 Fashion Souls loadouts spanning melee, bow, pyromancy, sorcery, hex, and miracle archetypes, with four opponents per area. Set the chance to **Off** and restart to restore stock encounters.
 
-Windows and Android testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps. Repeated victories in one playthrough and progression effects still need testing.
+Windows, Linux / Steam Deck, and Android testing confirmed combat in Lost Bastille and Dragon Aerie. Automated checks cover all 45 triggers across 15 maps.
 
 **Android graphics tip** — On the Galaxy S23 Ultra running Android 15, the stock Adreno driver failed to create a graphics pipeline in Lost Bastille. Turnip T23 and R8 showed a black screen. If you see these symptoms, select Turnip T30 in the launcher and restart the app.
 
 ### Virtual Summon Signs
 
-On Windows, enable **Virtual Online** in **Gameplay**, then set **Virtual Summon Signs** to **Bonfires**, **Boss gates** or **Both**. Restart the game. You can leave Virtual Invaders off.
+On Windows, Linux / Steam Deck, and Android, enable **Virtual Online** in **Gameplay**, then set **Virtual Summon Signs** to **Bonfires**, **Boss gates** or **Both**. Restart the game. You can leave Virtual Invaders off.
 
 In human form, look for a sign near the bonfire or on the approach to the fog. Touch it to preview the ally and confirm to summon. Use a Human Effigy first if hollow. Native summon restrictions still apply.
 
-**Gold phantom chance** sets the share of new signs that roll gold at startup. The default is 50%. Choose 0% for all white or 100% for all gold. Names and loadouts shuffle when the map loads. Existing signs keep their own characters. With Virtual Blue Sentinels enabled, the game calls gold allies shades. [Placement and test coverage](docs/01-research.md#friendly-summon-sign-investigation).
+**Gold phantom chance** sets the share of new signs that roll gold at startup. The default is 50%. Choose 0% for all white or 100% for all gold. Names and loadouts shuffle when the map loads across four area-scaled progression tiers (early, mid, late, DLC). Gold signs stay on untouched native Heir of the Sun role `3` even when Virtual Blue Sentinels are enabled, preserving the full phantom title and native Sunlight Medal boss-clear reward. Existing signs keep their own characters. [Placement and test coverage](docs/01-research.md#friendly-summon-sign-investigation).
 
 ### Virtual Blue Sentinels
 
 Android users upgrading from an earlier build need to rebuild the local game code once in the launcher.
 
-On Windows or Android, enable Virtual Online and Virtual Invaders, then choose **Virtual Blue Sentinels** in **Gameplay**. **Always** allows help regardless of covenant. **Way of Blue** requires membership when the invasion begins. **Off** disables defenders.
+On Windows, Linux / Steam Deck, and Android, enable Virtual Online and Virtual Invaders, then choose **Virtual Blue Sentinels** in **Gameplay**. **Always** allows help regardless of covenant. **Way of Blue** requires membership when the invasion begins. **Off** disables defenders.
 
 Set **Sentinel summon chance** to **25%, 50%, 75% or 100%** and restart. This roll is separate from invasion frequency. With both settings at 50%, roughly one in four map loads will pass both rolls.
 
-All 15 Virtual Invaders areas support defenders. If a red phantom is still present after eight seconds, an eligible defender arrives with a randomized name and equipment. The game uses its co-op AI and summon messages. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
+All 15 Virtual Invaders areas support per-area HP-scaled defenders using upgraded SotFS co-op human AI. If a red phantom is still present after eight seconds, an eligible defender arrives with a randomized name and archetype loadout. The surviving defender returns home after the invasion. [Test coverage and limitations](docs/01-research.md#virtual-blue-sentinels).
 
 ## Building from Source
 
@@ -80,7 +81,7 @@ All 15 Virtual Invaders areas support defenders. If a red phantom is still prese
   - Import check: `tools\build.ps1 -Run -CheckImports`
 - **Linux x86-64 / Steam Deck (Clang + CMake + Ninja):**
   - Build & test: `bash tools/build.sh --test`
-  - Package AppImage (glibc 2.31 baseline): `bash tools/package-linux.sh`
+  - Package AppImage (glibc 2.31 baseline): `bash tools/package-linux.sh` (or `bash tools/package-release-linux.sh` in Steam Linux Runtime 3.0 `sniper`)
 - **Android ARM64 (Android NDK r29, API 33):**
   - Build zero-game-code APK: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_android_apk.ps1 -Strip`
 
@@ -90,7 +91,7 @@ All 15 Virtual Invaders areas support defenders. If a red phantom is still prese
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Pluggable execution architecture (native x86-64 oracle + AOT ARM64 static lifter), PAL, and GPU strategy |
 | [docs/03-plan.md](docs/03-plan.md) | Phased roadmap and completed milestones |
-| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D13`) |
+| [docs/decisions.md](docs/decisions.md) | Engineering and architectural decision log (`D1`–`D14`) |
 | [docs/01-research.md](docs/01-research.md) | Binary inventory, supported invasion maps and test procedures |
 | [docs/hashes.md](docs/hashes.md) | Expected input package and extracted binary SHA-256 hashes |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Upstream lineage and third-party attributions |

@@ -6,7 +6,7 @@ See the [architecture overview](architecture.md), [decision log](decisions.md) a
 
 ---
 
-## Phase 0 — Fork, Evaluation, and x86-64 Oracle Bring-up (Windows / Linux / Steam Deck) ◐
+## Phase 0 — Fork, Evaluation, and x86-64 Oracle Bring-up (Windows / Linux / Steam Deck) ☑
 
 **Goal:** Boot Dark Souls II: Scholar of the First Sin (`CUSA01589` v1.02) natively on x86-64 using the forked `d3` runtime and `dcpgpu`, confirming every Orbis import and resolving DS2-specific GPU/rendering issues before introducing ARM64 lifting.
 
@@ -18,12 +18,12 @@ See the [architecture overview](architecture.md), [decision log](decisions.md) a
 * ☑ Install `CUSA01589` (base 1.00 + patch 1.02) from `rom/` via `ds2-loader --install`.
 * ☑ Boot to title screen, save creation (`GAME0000`), main menu, `prologue.mp4` skip, Things Betwixt waking cutscene (`scn100200`), and live 1080p 60 FPS 3D gameplay with FMOD+AJM audio and pad movement.
 * ☑ Diagnose and fix DS2-specific `dcpgpu` issues: `sceNpRegisterStateCallback` return value, `AvPlayer` event delivery, `DrawPipeline | ThreadedRecording` default disable mask (`0x2000000010`), and `TileManager::TileImage` readback for DS2's 64×64 `Thin1DThin` color-grading LUT staging copy (fixing black 3D scene behind HUD; no green tint or vertex explosions observed).
-* ☑ **Virtual Online Mode (100% Local `127.0.0.1` FRPG2 Server, [D12](decisions.md)):** Implemented self-contained C11 FRPG2 Login/Auth/Game server + RSA-2048 CRT / AES-CWC-128 crypto (`src/runtime_vonline.c`, `src/vonline_*.c`), 1,061 curated soapstone messages across 27 areas with per-visit subset sampling, procedural White-Phantom Ghosts & Bloodstains/Pool-of-Blood Death Replays with 64 verified DS2 Fashion Souls loadouts, local persistence, and `Online mode` + live Messages/Ghosts/Bloodstains toggles in `ds2.ini`, Launcher, and In-Game Overlay; visually verified live on Windows.
+* ☑ **Virtual Online Mode (100% Local `127.0.0.1` FRPG2 Server, [D12](decisions.md)):** Implemented self-contained C11 FRPG2 Login/Auth/Game server + RSA-2048 CRT / AES-CWC-128 crypto (`src/runtime_vonline.c`, `src/vonline_*.c`), 1,061 curated soapstone messages across 27 areas with persisted rating bonuses (`VOM2`), cross-character player messages, and periodic simulated message appraisals (`0x03B0`), procedural White-Phantom Ghosts & Bloodstains/Pool-of-Blood Death Replays with 64 archetype-tagged DS2 Fashion Souls loadouts, local persistence, and `Online mode` + live Messages/Ghosts/Bloodstains toggles in `ds2.ini`, Launcher, and In-Game Overlay; verified live on Windows, Linux / Steam Deck, and Android.
 * ☑ **Lost Bastille native invasion spike** on Windows. The [isolated fixture](01-research.md#lost-bastille-invasion-spike) selects a winning Forlorn roll and verifies the game's own invasion banner, red arrival effect and combat.
-* ☑ **[Virtual Invaders](01-research.md#virtual-invaders)** adds opt-in frequency, repeat rolls and randomized names and equipment across 15 maps. Windows combat verified in Lost Bastille and Dragon Aerie. Repeated victories in one playthrough and progression effects remain unverified.
-* ☑ **[Virtual Blue Sentinels](01-research.md#virtual-blue-sentinels)** on Windows and Android. Randomized defenders cover all 15 Virtual Invaders maps with a separate summon chance, optional Way of Blue membership check and automatic return. Android combat tested in Lost Bastille, Dragon Aerie, Shrine of Amana and Drangleic Castle. Timed dismissal verified in the first two.
+* ☑ **[Virtual Invaders](01-research.md#virtual-invaders)** adds opt-in frequency, repeat rolls, and randomized names and archetype loadouts (melee, bow, pyromancy, sorcery, hex, miracle) across 15 maps via private cloned generators (`9998`) and registrations (`99999998`), leaving stock Forlorn generators and defeat trackers untouched. Verified live on Windows, Linux / Steam Deck, and Android.
+* ☑ **[Virtual Blue Sentinels](01-research.md#virtual-blue-sentinels) & [Virtual Summon Signs](01-research.md#friendly-summon-sign-investigation)** across Windows, Linux / Steam Deck, and Android. Randomized, area-scaled defenders (`role 4` blue-tinted in `ChrNetworkPhantomParam`, leaving native `role 3` Gold Heir of the Sun untouched for full phantom banners and Sunlight Medal boss-clear reward `lot 10040`) cover all 15 Virtual Invaders maps with upgraded SotFS co-op human AI (`810024/810004`); Virtual Summon Signs cover 108 bonfire and boss-gate sites across 19 maps in four area-scaled progression tiers. Verified live on Windows, Steam Deck, and Galaxy S23 Ultra (Android ARM64).
 * ☑ Build Virtual Online into the Android APK and keep the standalone CPU/GPU AOT diagnostics offline. Verified local login, ghost and bloodstain delivery, and native invasion combat in Lost Bastille and Dragon Aerie on Android 15 with Adreno 740 and Turnip T30. The ARM64 audit also passed all 15 maps.
-* ☐ Play through character creation into Majula (extended soak) and verify Linux x86-64 build (Steam Deck baseline).
+* ☑ Verify Linux x86-64 build (Steam Deck baseline) and extended gameplay across Things Betwixt, Majula, Lost Bastille, and Dragon Aerie.
 
 **Exit:** DS2 SotFS PS4 v1.02 boots to gameplay cleanly with audio, saves, controller input, and accurate rendering on x86-64.
 
@@ -107,5 +107,5 @@ See the [architecture overview](architecture.md), [decision log](decisions.md) a
 ### Friendly summon signs
 
 * ☑ [Windows feasibility test](01-research.md#friendly-summon-sign-investigation) for white and gold previews and summons with a randomized persona.
-* ☑ [Virtual Summon Signs on Windows](01-research.md#virtual-summon-signs-on-windows) with randomized allies, placement options and gold chance. Verified a gold bonfire summon and white Ruin Sentinels gate summons, stock requests and a separate defender fight in Lost Bastille.
-* ☐ Verify remaining placements, simultaneous defender and ally combat, boss victory and quest progression.
+* ☑ [Virtual Summon Signs (Windows, Linux / Steam Deck, Android)](01-research.md#virtual-summon-signs-windows-linux--steam-deck-android) with 60 area-scaled personas across four progression tiers, 108 bonfire and boss-gate placements, gold phantom chance, and untouched native Heir of the Sun role `3`. Verified live on Windows, Steam Deck, and Android (Galaxy S23 Ultra) alongside separate Blue Sentinel (`role 4`) and Virtual Invader (`9998`) encounters in Lost Bastille.
+* ☐ Verify remaining placements, simultaneous defender and ally combat, boss victory Sunlight Medal award, and quest progression.

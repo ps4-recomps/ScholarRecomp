@@ -35,7 +35,12 @@ Start with `README.md`, `docs/architecture.md`, and `docs/03-plan.md` to see the
   - Lift full image to sharded ARM64 `.S`: `ds2-recomp lift build/image/CUSA01589-1.02/boot.bin -o build/recomp_all --module all --shards 32`
   - Hardware differential tests (host x86-64 oracle vs. connected Android ARM64 device via `adb`): `python -I tests/recomp_diff/run_diff.py [--serial <adb_serial>]`
 - **Linux x86-64 / Steam Deck:**
-  - Build: `tools/build.sh` -> `build/cmake/linux/bin/ds2-loader` (`--test` builds and runs focused unit tests).
+  - Build: `tools/build.sh` -> `build/cmake/linux/bin/ds2-loader` (`--test` builds and runs focused unit tests including `ds2-invader-tests`).
+  - Release AppImage (Steam Linux Runtime 3.0 `sniper`, glibc 2.31 baseline): `bash tools/package-release-linux.sh`.
+- **Android ARM64 (Android NDK r29, API 33):**
+  - Build zero-game-code APK: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_android_apk.ps1 -Strip` -> `build\android-apk\ds2-sotfs-debug.apk`.
+- **Virtual Online unit tests (Windows):**
+  - `ninja -C build\cmake\clang64 ds2-invader-tests` -> `build\cmake\clang64\bin\ds2-invader-tests.exe`
 - **Install from fake PKGs** (base 1.00 first, then update 1.02):
   - `ds2-loader --install rom/<base_1.00.pkg>`
   - `ds2-loader --install rom/<patch_1.02.pkg>`

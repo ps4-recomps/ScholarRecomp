@@ -793,24 +793,25 @@ static void udp_on_datagram(UdpSession *s, const uint8_t *raw, size_t raw_len) {
 }
 
 /* ---- Single background reactor thread (select() over Login TCP, Auth TCP, Game UDP) ---- */
-static vo_sock_t bind_loopback(int type, uint16_t preferred_port, uint16_t *out_port) {
+/* The guest's login port is remapped in sceNetConnect. Use a distinct local
+ * endpoint per instance so simultaneous saves never share a login server. */
+static vo_sock_t bind_loopback(int type, uint16_t *out_port) {
     vo_sock_t s = socket(AF_INET, type, 0);
     if (s == VO_INVALID_SOCK) return VO_INVALID_SOCK;
-    int one = 1;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    sa.sin_port = htons(preferred_port);
     if (bind(s, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
-        if (preferred_port == 0) { vo_closesock(s); return VO_INVALID_SOCK; }
-        sa.sin_port = 0;
-        if (bind(s, (struct sockaddr *)&sa, sizeof(sa)) != 0) { vo_closesock(s); return VO_INVALID_SOCK; }
+        vo_closesock(s);
+        return VO_INVALID_SOCK;
     }
     if (type == SOCK_STREAM && listen(s, 8) != 0) { vo_closesock(s); return VO_INVALID_SOCK; }
     socklen_t slen = sizeof(sa);
-    getsockname(s, (struct sockaddr *)&sa, &slen);
+    if (getsockname(s, (struct sockaddr *)&sa, &slen) != 0) {
+        vo_closesock(s);
+        return VO_INVALID_SOCK;
+    }
     *out_port = ntohs(sa.sin_port);
     return s;
 }
@@ -903,9 +904,9 @@ int vonline_server_start(const char *user_dir, uint16_t *out_login_port) {
     vonline_messages_init(user_dir);
     vonline_ghosts_init(user_dir);
 
-    g_login_srv = bind_loopback(SOCK_STREAM, 50041, &g_login_port);
-    g_auth_srv  = bind_loopback(SOCK_STREAM, 0,     &g_auth_port);
-    g_game_udp  = bind_loopback(SOCK_DGRAM,  0,     &g_game_port);
+    g_login_srv = bind_loopback(SOCK_STREAM, &g_login_port);
+    g_auth_srv  = bind_loopback(SOCK_STREAM, &g_auth_port);
+    g_game_udp  = bind_loopback(SOCK_DGRAM, &g_game_port);
     if (g_login_srv == VO_INVALID_SOCK || g_auth_srv == VO_INVALID_SOCK || g_game_udp == VO_INVALID_SOCK) {
         fprintf(stderr, "VOnline: failed to bind local loopback server sockets\n");
         return -1;

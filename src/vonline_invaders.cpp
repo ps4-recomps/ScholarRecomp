@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -83,13 +84,15 @@ struct Persona {
 };
 using Roster = std::vector<Persona>;
 
-Roster roll(std::mt19937& rng, bool blue = false) {
+Roster roll(std::mt19937& rng, bool blue = false, bool friendly = false) {
     constexpr const char* titles[] = {"Ash",  "Rust", "Last", "Lost", "Mist", "Red",  "Dire", "Old",
                                       "Pale", "Grey", "Iron", "Salt", "Mad",  "Cold", "Dusk", "Wild"};
     constexpr const char* names[] = {"Rook",   "Bell",  "Wisp",  "Wolf",  "Fox",  "Lark", "Moth",  "Crow",
                                      "Knight", "Hound", "Thorn", "Drake", "Sage", "Fang", "Saint", "Shade"};
     std::vector<std::string> handles;
-    for (auto title : titles)
+    constexpr const char* allies[] = {"Oak",  "Elm",   "Rune", "Frost", "Warm", "Fey",  "Wind", "Rain",
+                                      "Rose", "Brave", "Ivy",  "Soul",  "Wolf", "Lone", "Plum", "West"};
+    for (auto title : friendly ? allies : titles)
         for (auto name : names)
             handles.emplace_back(std::string(title) + name);
     std::shuffle(handles.begin(), handles.end(), rng);
@@ -99,8 +102,8 @@ Roster roll(std::mt19937& rng, bool blue = false) {
     std::shuffle(gear.begin(), gear.end(), rng);
     static_assert(count <= FASHION_COUNT && count <= std::size(titles) * std::size(names));
     Roster roster(count);
-    constexpr const char* guards[] = {"Azure", "Oath", "Blue", "Sky", "True", "Dawn", "Moon", "Star",
-                                      "Light", "Sea", "Sun", "High", "Snow", "Fair", "Lake", "Gold"};
+    constexpr const char* guards[] = {"Azure", "Oath", "Blue", "Sky",  "True", "Dawn", "Moon", "Star",
+                                      "Light", "Sea",  "Sun",  "High", "Snow", "Fair", "Lake", "Gold"};
     for (unsigned i = 0; i < count; ++i) {
         if (blue) {
             for (unsigned j = 0; j < std::size(titles); ++j) {
@@ -172,7 +175,8 @@ unsigned param_row(const Bytes& data, unsigned id, unsigned base = 0) {
 }
 #endif
 
-Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
+Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false, bool signs = false) {
+    (void)signs;
     uLongf length = __builtin_bswap32(get(dcx, 28));
     require(length == 9102020);
     Bytes b(length);
@@ -195,6 +199,13 @@ Bytes build_regulation(Bytes dcx, const Roster& roster, bool blue = false) {
         // Role 3 is separate from the offline white and shade summon roles.
         const auto role = param_row(b, 3, get(b, 64 + 35 * 24 + 16));
         require(get(b, role) == 7);
+        if (signs) {
+            // Keep the Sentinel on role 3. Give unused co-op role 4 the
+            // original gold appearance and full-length summon timer.
+            const auto gold = param_row(b, 4, get(b, 64 + 35 * 24 + 16));
+            require(gold == role + 96 && get(b, gold) == 6);
+            std::copy_n(b.begin() + role, 96, b.begin() + gold);
+        }
         put(b, role, 3u);
     }
 #else
@@ -383,8 +394,8 @@ struct SentinelEvent {
             return relocate(start[i]) + stride[i] * count[i] + extra[i].size();
         };
         const auto first = next(States);
-        const auto destination = relocate(get(data, spawn));
-        append(extra[Groups], {2147483000, first, n, first});
+        const int64_t destination = spawn ? int64_t(relocate(get(data, spawn))) : -1;
+        append(extra[Groups], {spawn ? 2147483000 : 118199, first, n, first});
         for (unsigned i = 0; i < n; ++i) {
             const auto& step = steps[i];
             auto size = static_cast<int64_t>(step.commands.size());
@@ -504,10 +515,17 @@ void prepare_guard(MapFiles& map, unsigned i, bool covenant) {
 }
 #endif
 
+#ifdef _WIN32
+#include "vonline_signs.inc"
+#endif
+
 struct Session {
     std::mt19937 random;
     unsigned chance;
     Roster roster;
+#ifdef _WIN32
+    SignDeck signs;
+#endif
     std::array<MapFiles, std::size(areas)> maps;
     std::map<std::string, Bytes, std::less<>> fixed;
 #if defined(_WIN32) || defined(__ANDROID__)
@@ -549,6 +567,9 @@ struct Session {
         : random(seed), chance(percent), roster(roll(random)) {
 #if defined(_WIN32) || defined(__ANDROID__)
         game = root;
+#ifdef _WIN32
+        signs.rng.seed(seed ^ 0x476f6c64u);
+#endif
         defenders.seed(seed ^ 0x426c7565u);
 #endif
         fixed[regulation] = build_regulation(load(root / regulation, 0x2a28af25), roster);
@@ -558,6 +579,7 @@ struct Session {
             if (std::filesystem::exists(root / path)) fixed[path] = build_names(load(root / path), roster);
         }
         require(fixed.size() > 1);
+        if (!percent) return;
         for (unsigned i = 0; i < maps.size(); ++i) {
             maps[i].init(root, areas[i]);
             // Detach only this generator's one-shot event flag, including on
@@ -585,10 +607,16 @@ struct Session {
     }
 
     InvaderFile open(std::string_view path) {
-        if (auto it = fixed.find(path); it != fixed.end()) return snapshot(it->second);
+        if (auto it = fixed.find(path); it != fixed.end()) {
+#ifdef _WIN32
+            signs.shuffle(path, it->second);
+#endif
+            return snapshot(it->second);
+        }
         for (unsigned i = 0; i < maps.size(); ++i) {
             auto& m = maps[i];
             const Area& a = areas[i];
+            if (!chance) break;
             if (path == m.param) {
                 unsigned pick = draw(variants);
                 if (pick == m.previous) pick = (pick + 1 + draw(variants - 1)) % variants;
@@ -607,6 +635,9 @@ struct Session {
                     std::printf("Sentinels: m%s persona %s loadout %u\n", a.map, roster[blue].name.c_str(),
                                 roster[blue].gear + 1);
                 }
+#endif
+#ifdef _WIN32
+                signs.shuffle(path, m.registration);
 #endif
                 return snapshot(m.registration);
             }
@@ -676,6 +707,44 @@ int invader_prepare_sentinel(int mode, int percent) {
 }
 #endif
 
+#ifdef _WIN32
+int invader_prepare_signs(const char* app0, int mode, int gold) {
+    if (!app0 || mode < 1 || mode > 3 || gold < 0 || gold > 100 || gold % 25) return 0;
+    try {
+        auto next =
+            session ? std::make_unique<Session>(*session)
+                    : std::make_unique<Session>(std::filesystem::path(reinterpret_cast<const char8_t*>(app0)),
+                                                0, std::random_device{}());
+        auto& s = *next;
+        SignBuilder builder(s.game, mode, gold);
+        auto friends = roll(s.signs.rng, false, true);
+        s.signs.first = first_enemy + s.roster.size();
+        s.roster.insert(s.roster.end(), friends.begin(), friends.end());
+        for (auto& [path, file] : s.fixed)
+            if (path.ends_with("npcmenu.fmg")) file = build_names(load(s.game / path), s.roster);
+        s.fixed[regulation] =
+            build_regulation(load(s.game / regulation, 0x2a28af25), s.roster, s.summon != 0, true);
+        unsigned total = 0;
+        for (auto map :
+             {"10_10", "10_14", "10_15", "10_16", "10_17", "10_18", "10_19", "10_23", "10_25", "10_27",
+              "10_31", "10_32", "20_10", "20_11", "20_21", "20_24", "50_35", "50_36", "50_37"}) {
+            try {
+                total += builder.add(s, std::string("m") + map + "_00_00");
+            } catch (...) {
+                std::fprintf(stderr, "Signs: map %s failed validation\n", map);
+                throw;
+            }
+        }
+        std::printf("Signs: %u locations on %zu maps, %d%% gold\n", total, s.signs.rows.size(), gold);
+        session = std::move(next);
+        return 1;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Signs: disabled (%s)\n", e.what());
+        return 0;
+    }
+}
+#endif
+
 InvaderFile invader_open(const char* path) {
     if (!session) return {};
     try {
@@ -691,6 +760,7 @@ size_t invader_size(const char* path) {
     if (!session) return 0;
     const auto name = relative(path);
     for (const auto& map : session->maps) {
+        if (map.param.empty()) break;
         if (name == map.param) return map.registration.size();
         if (name == map.script) return map.event.data.size();
     }

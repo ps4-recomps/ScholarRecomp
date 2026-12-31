@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -91,6 +93,86 @@ static void check_roster(unsigned total = 60) {
     }
     CHECK(english.size() == total);
 }
+
+#ifdef _WIN32
+static unsigned row_at(const Bytes& data, unsigned id) {
+    for (unsigned i = 0; i < get(data, 8) >> 16; ++i)
+        if (get(data, 64 + 24 * i) == id) return get(data, 72 + 24 * i);
+    return 0;
+}
+
+static void check_signs(const char* game, int mode, int gold, bool combined) {
+    invader_configure(game, combined ? 100 : 0);
+    if (combined) CHECK(invader_prepare_sentinel(1, 100));
+    CHECK(invader_prepare_signs(game, mode, gold));
+    check_roster(combined ? 180 : 120);
+    struct SiteCount {
+        const char* name;
+        unsigned fires, gates;
+    };
+    const SiteCount sites[] = {{"10_10", 4, 3}, {"10_14", 3, 2}, {"10_15", 2, 1}, {"10_16", 7, 3},
+                               {"10_17", 5, 2}, {"10_18", 1, 1}, {"10_19", 4, 2}, {"10_23", 4, 2},
+                               {"10_25", 4, 1}, {"10_27", 2, 1}, {"10_31", 3, 3}, {"10_32", 2, 1},
+                               {"20_10", 0, 1}, {"20_11", 4, 1}, {"20_21", 4, 3}, {"20_24", 2, 2},
+                               {"50_35", 7, 3}, {"50_36", 6, 3}, {"50_37", 6, 3}};
+    unsigned yellows = 0, total = 0;
+    for (auto [map, fires, gates] : sites) {
+        unsigned n = ((mode & 1) ? fires : 0) + ((mode & 2) ? gates : 0);
+        const auto suffix = std::string("_m") + map + "_00_00";
+        auto verify = [&](const char* type, unsigned stride) {
+            const auto path = "param/" + std::string(type) + suffix + ".param";
+            auto b = read_file(path);
+            if (!combined) {
+                std::ifstream file(std::filesystem::path(game) / path, std::ios::binary);
+                Bytes stock(std::istreambuf_iterator<char>(file), {});
+                CHECK(b.size() == stock.size() + (24 + stride) * n);
+                for (unsigned i = 0; i < (get(stock, 8) >> 16); ++i) {
+                    unsigned p = get(stock, 72 + i * 24), q = row_at(b, get(stock, 64 + i * 24));
+                    CHECK(q && q + stride <= b.size() &&
+                          std::memcmp(stock.data() + p, b.data() + q, stride) == 0);
+                }
+            }
+            return b;
+        };
+        const auto eventPath = "ezstate/event" + suffix + ".esd";
+        if (!n) {
+            CHECK(!invader_size(eventPath.c_str()));
+            continue;
+        }
+        auto gen = verify("generatorparam", 160), reg = verify("generatorregistparam", 16),
+             loc = verify("generatorlocation", 32);
+        auto next = read_file("param/generatorregistparam" + suffix + ".param");
+        auto script = read_file(eventPath);
+        CHECK(get(script, 20) + 108 == script.size());
+        auto group = 180 + 32 * (get(script, 40) - 1);
+        CHECK(get(script, group) == 118199);
+        unsigned state = 108 + get(script, group + 8) + 2 * 72;
+        CHECK(get(script, state + 32) == n);
+        std::set<unsigned> unique;
+        for (unsigned i = 0; i < n; ++i) {
+            auto p = row_at(gen, 9800 + i);
+            CHECK(p && gen.at(p + 132) == 1 && row_at(loc, 9800 + i));
+            auto id = get(gen, p + 8);
+            CHECK((id & ~1u) == 99999000 + i * 2);
+            yellows += id & 1;
+            ++total;
+            unsigned cmd = 108 + get(script, state + 24) + 24 * i;
+            CHECK(get(script, cmd + 4) == 131741 &&
+                  get(script, 109 + get(script, 108 + get(script, cmd + 8))) == 9800 + i);
+            auto r = row_at(reg, id);
+            auto persona = get(reg, r);
+            unsigned first = combined ? 900120 : 900060;
+            CHECK(r && persona >= first && persona < first + 60 && get(next, r) != persona);
+            CHECK(unique.insert(persona).second);
+        }
+        if (combined && row_at(gen, 9999)) {
+            CHECK(get(gen, row_at(gen, 9999) + 8) == 99999999);
+            CHECK(get(reg, row_at(reg, 99999999)) >= 900060 && get(reg, row_at(reg, 99999999)) < 900120);
+        }
+    }
+    CHECK(gold == 0 ? yellows == 0 : gold == 100 ? yellows == total : yellows > 0 && yellows < total);
+}
+#endif
 
 extern "C" int check_sentinel_slots(void);
 
@@ -206,6 +288,11 @@ int main(int argc, char** argv) {
         }
         CHECK(std::abs(int(hits * 100 / 512) - chance) < 10);
     }
+#endif
+#ifdef _WIN32
+    check_signs(argv[1],1,0,false);
+    check_signs(argv[1],2,100,false);
+    check_signs(argv[1],3,50,true);
 #endif
     invader_configure(nullptr, 100);
     CHECK(!invader_size("regulation.bnd.dcx"));

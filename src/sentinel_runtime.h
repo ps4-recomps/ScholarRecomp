@@ -8,6 +8,16 @@
 // the separate cooperative role 3 for the synthetic automatic summon.
 static atomic_bool invaded;
 
+#ifdef _WIN32
+static inline int is_gold_sign(uintptr_t object) {
+    const uint8_t *gen = *(const uint8_t **)(object + 0x58);
+    if (!gen || gen[132] != 1) return 0;
+    uint32_t registration;
+    memcpy(&registration, gen + 8, sizeof(registration));
+    return registration >= 99999000 && registration < 99999064 && (registration & 1);
+}
+#endif
+
 static int is_sentinel(uintptr_t object) {
     const uint8_t *gen = *(const uint8_t **)(object + 0x58);
     if (!gen) return 0;

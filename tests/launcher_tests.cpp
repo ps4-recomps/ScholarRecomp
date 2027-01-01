@@ -780,12 +780,12 @@ void TestPngDecoder() {
     DcpPng::Image image;
     CHECK(DcpPng::LoadRgba(icon.string().c_str(), image));
     CHECK(image.width == 32 && image.height == 32 && image.rgba.size() == 32u * 32u * 4u);
-    bool accent = false;
+    bool golden = false;
     for (size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
-        accent |= image.rgba[i] == 0xE0 && image.rgba[i + 1] == 0xBB && image.rgba[i + 2] == 0x32 &&
+        golden |= image.rgba[i] > 180 && image.rgba[i + 1] > 120 && image.rgba[i + 2] < 100 &&
                   image.rgba[i + 3] == 0xFF;
     }
-    CHECK(accent);
+    CHECK(golden);
     CHECK(!image.rgba.empty() && image.rgba[3] == 0);
     const unsigned char truncated[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13};
     CHECK(!DcpPng::DecodeRgba(truncated, sizeof(truncated), image) && image.rgba.empty());

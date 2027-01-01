@@ -7,6 +7,7 @@
 
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlrenderer3.h"
+#include "dcp_app_icon.h"
 #include "dcp_displays.h"
 
 namespace dcp {
@@ -88,6 +89,7 @@ bool LauncherHost::Open(const HostOptions& options) {
         return false;
     }
 #ifndef __ANDROID__
+    ApplyWindowIcon(window_);
     SDL_SetWindowMinimumSize(window_, std::min(static_cast<int>(options.min_width * target->scale), width),
                              std::min(static_cast<int>(options.min_height * target->scale), height));
 #endif

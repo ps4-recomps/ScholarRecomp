@@ -187,7 +187,11 @@ chmod 755 "$appdir/AppRun"
 install -m644 packaging/linux/dark-souls-2-sotfs.desktop "$appdir/$desktop_file"
 install -m644 packaging/linux/dark-souls-2-sotfs.desktop "$appdir/usr/share/applications/$desktop_file"
 install -m644 packaging/icons/app-icon-256.png "$appdir/dark-souls-2-sotfs.png"
-install -m644 packaging/icons/app-icon-256.png "$appdir/usr/share/icons/hicolor/256x256/apps/dark-souls-2-sotfs.png"
+for icon_size in 16 24 32 48 64 128 256 512; do
+    mkdir -p "$appdir/usr/share/icons/hicolor/${icon_size}x${icon_size}/apps"
+    install -m644 "packaging/icons/app-icon-${icon_size}.png" \
+        "$appdir/usr/share/icons/hicolor/${icon_size}x${icon_size}/apps/dark-souls-2-sotfs.png"
+done
 ln -s dark-souls-2-sotfs.png "$appdir/.DirIcon"
 desktop-file-validate "$appdir/$desktop_file" 2>/dev/null || true
 sed "s/@VERSION@/$version/" packaging/README-linux.txt > "$appdir/usr/share/doc/DarkSouls2SotFS/README.txt"

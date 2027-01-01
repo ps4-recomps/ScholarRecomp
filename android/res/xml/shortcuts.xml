@@ -3,6 +3,7 @@
     <shortcut
         android:shortcutId="open_launcher"
         android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
         android:shortcutShortLabel="@string/shortcut_launcher_short"
         android:shortcutLongLabel="@string/shortcut_launcher_long">
         <intent

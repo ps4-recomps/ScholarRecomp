@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material You (Android 13+) monochrome silhouette: eclipse ring + coiled bonfire sword + flames. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Burning eclipse ring -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,30 A24,24 0 1,0 54,78 A24,24 0 1,0 54,30 Z M54,34.2 A19.8,19.8 0 1,1 54,73.8 A19.8,19.8 0 1,1 54,34.2 Z" />
+    <!-- Coiled sword pommel, grip, crossguard, and twisted blade -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,24.5 A3.2,3.2 0 1,0 54,30.9 A3.2,3.2 0 1,0 54,24.5 Z M54,26.1 A1.6,1.6 0 1,1 54,29.3 A1.6,1.6 0 1,1 54,26.1 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52.3,30.5 L55.7,30.5 L55.9,40.2 L62.8,40.6 L62.2,42.7 L56.0,43.0 L57.2,48.0 L55.4,52.0 L56.4,57.5 L54.0,67.5 L51.6,57.5 L52.6,52.0 L50.8,48.0 L52.0,43.0 L45.8,42.7 L45.2,40.6 L52.1,40.2 Z" />
+    <!-- Stylized bonfire flames & ember mound -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.0,76.0 C42.8,70.0 46.2,65.2 48.2,61.5 C47.6,65.0 49.0,67.2 50.2,68.0 C50.5,63.2 52.8,59.2 54.0,55.5 C55.4,59.5 57.6,63.0 57.9,67.8 C59.3,66.6 60.2,64.2 59.8,61.4 C62.4,65.2 65.2,70.0 65.0,76.0 L69.5,79.2 C63.5,81.4 44.5,81.4 38.5,79.2 Z" />
+</vector>

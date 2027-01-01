@@ -91,9 +91,13 @@ $RepoFwd = $RepoRoot -replace '\\', '/'
 $DepsFwd = $DepsPath -replace '\\', '/'
 $NotoSans = "$RepoFwd/third_party/fonts/NotoSans-Regular.ttf"
 
+$PortVersion = "0.1.1"
+$CMakeText = Get-Content -LiteralPath (Join-Path $RepoRoot "CMakeLists.txt") -Raw
+if ($CMakeText -match 'set\(DCP_PORT_VERSION "([^"]+)"\)') { $PortVersion = $Matches[1] }
+
 $CFlags = "--target=$TargetTriple -fPIC -O2 -g -std=gnu11 -DDCP_AOT_BACKEND=1 -DDCP_AOT_DYNAMIC=1 -DDCP_ANDROID_APK=1 -Wall -Wextra -Werror -Wno-unused-function -fno-omit-frame-pointer -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/src -I$RepoFwd/launcher -I$RepoFwd/recomp/runtime -I$DepsFwd/include -I$DepsFwd/include/freetype2"
 $TrgCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++17 -fexceptions -Wno-deprecated-declarations -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd/third_party/trg-launcher/include -I$RepoFwd/gpu/third_party/imgui -I$DepsFwd/include"
-$LauncherCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\`"0.1.0\`" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/launcher -I$RepoFwd/recomp -I$RepoFwd/src -I$RepoFwd/gpu/shim -I$RepoFwd/gpu/third_party/imgui -I$RepoFwd/third_party/trg-launcher/include -I$DepsFwd/include"
+$LauncherCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\`"$PortVersion\`" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/launcher -I$RepoFwd/recomp -I$RepoFwd/src -I$RepoFwd/gpu/shim -I$RepoFwd/gpu/third_party/imgui -I$RepoFwd/third_party/trg-launcher/include -I$DepsFwd/include"
 $Atrac9CFlags = "--target=$TargetTriple -fPIC -O2 -w -std=gnu11"
 $FontCFlags = "$CFlags -DDCP_NOTO_SANS_PATH=\`"$NotoSans\`""
 
@@ -316,16 +320,34 @@ if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 Write-Host "[4/4] Packaging & signing APK..."
 $Manifest = Join-Path $RepoRoot "android\AndroidManifest.xml"
 $ResDir = Join-Path $RepoRoot "android\res"
+$StagedResDir = Join-Path $OutPath "res"
+$IconsDir = Join-Path $RepoRoot "packaging\icons"
 $ResZip = Join-Path $OutPath "res.zip"
 $RawApk = Join-Path $OutPath "ds2-sotfs-raw.apk"
 $AlignedApk = Join-Path $OutPath "ds2-sotfs-aligned.apk"
 $FinalApk = Join-Path $OutPath "ds2-sotfs-debug.apk"
 
 Remove-Item $ResZip, $RawApk, $AlignedApk, $FinalApk -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force $StagedResDir -ErrorAction SilentlyContinue
 
 $LinkResArgs = @()
 if (Test-Path $ResDir) {
-    & $Aapt2 compile --dir $ResDir -o $ResZip
+    Copy-Item -Recurse -Force $ResDir $StagedResDir
+    $IconBuckets = @(
+        @("mdpi", 48, 108),
+        @("hdpi", 72, 162),
+        @("xhdpi", 96, 216),
+        @("xxhdpi", 144, 324),
+        @("xxxhdpi", 192, 432)
+    )
+    foreach ($b in $IconBuckets) {
+        $dst = Join-Path $StagedResDir "mipmap-$($b[0])"
+        New-Item -ItemType Directory -Force -Path $dst | Out-Null
+        Copy-Item -Force (Join-Path $IconsDir "app-icon-android-$($b[1]).png") (Join-Path $dst "ic_launcher.png")
+        Copy-Item -Force (Join-Path $IconsDir "app-icon-android-round-$($b[1]).png") (Join-Path $dst "ic_launcher_round.png")
+        Copy-Item -Force (Join-Path $IconsDir "app-icon-android-fg-$($b[2]).png") (Join-Path $dst "ic_launcher_foreground.png")
+    }
+    & $Aapt2 compile --dir $StagedResDir -o $ResZip
     if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
     $LinkResArgs = @($ResZip)
 }

@@ -6,6 +6,7 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include "common/assert.h"
+#include "dcp_app_icon.h"
 #include "dcp_displays.h"
 #include "dcp_window_fit.h"
 #include "common/logging/log.h"
@@ -78,6 +79,9 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     if (!window) {
         ExitNoWindow("Cannot create the game window", SDL_GetError());
     }
+#ifndef __ANDROID__
+    dcp::ApplyWindowIcon(window);
+#endif
 
     const char* driver = SDL_GetCurrentVideoDriver();
     const SDL_PropertiesID wp = SDL_GetWindowProperties(window);

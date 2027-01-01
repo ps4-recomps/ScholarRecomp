@@ -422,7 +422,17 @@ rm -f "$res_zip" "$raw_apk" "$aligned_apk" "$final_apk" "$final_apk.idsig"
 
 link_res=()
 if [[ -d $root/android/res ]]; then
-    "$build_tools/aapt2" compile --dir "$root/android/res" -o "$res_zip"
+    staged_res=$apk_dir/res
+    rm -rf "$staged_res"
+    cp -a "$root/android/res" "$staged_res"
+    for spec in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+        IFS=: read -r density legacy_px fg_px <<< "$spec"
+        mkdir -p "$staged_res/mipmap-$density"
+        cp -f "$root/packaging/icons/app-icon-android-$legacy_px.png" "$staged_res/mipmap-$density/ic_launcher.png"
+        cp -f "$root/packaging/icons/app-icon-android-round-$legacy_px.png" "$staged_res/mipmap-$density/ic_launcher_round.png"
+        cp -f "$root/packaging/icons/app-icon-android-fg-$fg_px.png" "$staged_res/mipmap-$density/ic_launcher_foreground.png"
+    done
+    "$build_tools/aapt2" compile --dir "$staged_res" -o "$res_zip"
     link_res=("$res_zip")
 fi
 "$build_tools/aapt2" link -I "$android_jar" --manifest "$root/android/AndroidManifest.xml" \

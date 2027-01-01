@@ -166,6 +166,13 @@ target_compile_definitions(dcpgpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG IMGUI_IMP
     DCP_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf")
 set_source_files_properties(shim/dcp_overlay.cpp PROPERTIES
     OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf)
+if (NOT ANDROID)
+    set(DCP_APP_ICON_256 "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/icons/app-icon-256.png")
+    set(DCP_APP_ICON_64 "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/icons/app-icon-64.png")
+    set_source_files_properties(shim/dcp_app_icon.cpp PROPERTIES
+        COMPILE_DEFINITIONS "DCP_APP_ICON_256_PATH=\"${DCP_APP_ICON_256}\";DCP_APP_ICON_64_PATH=\"${DCP_APP_ICON_64}\""
+        OBJECT_DEPENDS "${DCP_APP_ICON_256};${DCP_APP_ICON_64}")
+endif()
 target_compile_options(dcpgpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
 target_link_libraries(dcpgpu PUBLIC Vulkan::Headers Vulkan::Vulkan fmt::fmt Boost::headers magic_enum tsl::robin_map
     VulkanMemoryAllocator PkgConfig::XXHASH SDL3::SDL3 PNG::PNG miniz sirit)

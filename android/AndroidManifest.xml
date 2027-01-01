@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ds2sotfs.app"
-    android:versionCode="2"
-    android:versionName="0.1.1"
+    package="org.ps4recomps.scholarrecomp"
+    android:versionCode="3"
+    android:versionName="0.1.2"
     android:installLocation="auto">
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
@@ -27,7 +27,7 @@
         <profileable android:shell="true" />
 
         <activity
-            android:name="com.ds2sotfs.app.Ds2Activity"
+            android:name="org.ps4recomps.scholarrecomp.Ds2Activity"
             android:label="Dark Souls II: SotFS"
             android:exported="true"
             android:launchMode="singleInstance"

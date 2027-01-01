@@ -7,8 +7,8 @@
         android:shortcutShortLabel="@string/shortcut_launcher_short"
         android:shortcutLongLabel="@string/shortcut_launcher_long">
         <intent
-            android:action="com.ds2sotfs.app.ACTION_OPEN_LAUNCHER"
-            android:targetPackage="com.ds2sotfs.app"
-            android:targetClass="com.ds2sotfs.app.Ds2Activity" />
+            android:action="org.ps4recomps.scholarrecomp.ACTION_OPEN_LAUNCHER"
+            android:targetPackage="org.ps4recomps.scholarrecomp"
+            android:targetClass="org.ps4recomps.scholarrecomp.Ds2Activity" />
     </shortcut>
 </shortcuts>

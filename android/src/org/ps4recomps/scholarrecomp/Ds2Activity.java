@@ -1,4 +1,4 @@
-package com.ds2sotfs.app;
+package org.ps4recomps.scholarrecomp;
 
 import android.content.Intent;
 import android.database.Cursor;
@@ -242,7 +242,7 @@ public class Ds2Activity extends SDLActivity {
             Intent intent = getIntent();
             boolean forceLauncher = intent != null && (
                     intent.getBooleanExtra("force_launcher", false) ||
-                    "com.ds2sotfs.app.ACTION_OPEN_LAUNCHER".equals(intent.getAction()));
+                    "org.ps4recomps.scholarrecomp.ACTION_OPEN_LAUNCHER".equals(intent.getAction()));
             if (forceLauncher) {
                 Os.setenv("DCP_FORCE_LAUNCHER", "1", true);
             } else {

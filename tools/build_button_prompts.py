@@ -13,7 +13,7 @@ How it works:
       * Nintendo pack: additionally swaps Y <-> X and B <-> A (plus the second A <-> B
         confirm/cancel pair on row 2 of FeFont_Small) for Nintendo-printed ABXY shells.
   - Output goes to `<out>/xbox/font/<lang>/...` and `<out>/nintendo/font/<lang>/...`.
-    Copy `<out>` to `<user_dir>/prompts/` (on Android: `/sdcard/Android/data/com.ds2sotfs.app/files/user/prompts/`)
+    Copy `<out>` to `<user_dir>/prompts/` (on Android: `/sdcard/Android/data/org.ps4recomps.scholarrecomp/files/user/prompts/`)
     and select Xbox or Nintendo in the R3+L2 / Insert menu (or `button_prompts = xbox|nintendo` in `ds2.ini`).
 """
 

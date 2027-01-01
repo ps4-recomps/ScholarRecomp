@@ -271,7 +271,7 @@ atrac9_cflags="--target=$target_triple -fPIC -O2 -w -std=gnu11"
 font_cflags="$cflags -DDCP_NOTO_SANS_PATH=\\\"$noto_sans\\\""
 strip_flag=""
 ((strip_so)) && strip_flag=" -Wl,--strip-debug"
-ldflags="--target=$target_triple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$strip_flag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_com_ds2sotfs_app_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_com_ds2sotfs_app_Ds2Activity_nativeOnDriverPicked -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
+ldflags="--target=$target_triple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$strip_flag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
 
 runtime_c_sources=(
     src/loader_aot.c src/runtime.c src/runtime_ajm.c src/runtime_audio.c src/runtime_avplayer.c
@@ -408,7 +408,7 @@ sdl_jar=$(find "$install_dir/share/java/SDL3" -name 'SDL3-*.jar' ! -name '*-sour
 rm -rf "$classes_dir"
 mkdir -p "$classes_dir"
 javac --release 11 -classpath "$android_jar:$sdl_jar" -d "$classes_dir" \
-    "$root"/android/src/com/ds2sotfs/app/*.java
+    "$root"/android/src/org/ps4recomps/scholarrecomp/*.java
 mapfile -t class_files < <(find "$classes_dir" -name '*.class')
 "$build_tools/d8" --min-api "$api_level" --lib "$android_jar" --output "$stage_dir" "$sdl_jar" "${class_files[@]}"
 

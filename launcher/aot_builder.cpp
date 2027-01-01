@@ -303,14 +303,14 @@ void AndroidRefreshVulkanDriver() {
 
 extern "C" {
 JNIEXPORT void JNICALL
-Java_com_ds2sotfs_app_Ds2Activity_nativeOnPkgPicked(JNIEnv*, jobject, jint fd) {
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked(JNIEnv*, jobject, jint fd) {
     std::lock_guard<std::mutex> lk(g_pick_mu);
     if (g_picked_pkg_fd >= 0) close(g_picked_pkg_fd);
     g_picked_pkg_fd = (fd >= 0) ? fd : -2;
 }
 
 JNIEXPORT void JNICALL
-Java_com_ds2sotfs_app_Ds2Activity_nativeOnDriverPicked(JNIEnv* env, jobject, jstring jname, jstring jerr) {
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked(JNIEnv* env, jobject, jstring jname, jstring jerr) {
     std::lock_guard<std::mutex> lk(g_pick_mu);
     auto to_str = [&](jstring s) -> std::string {
         if (!s) return {};

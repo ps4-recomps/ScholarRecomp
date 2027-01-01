@@ -68,6 +68,7 @@ Original project code is licensed under **GPL-2.0-or-later** ([LICENSE](LICENSE)
 This project builds on and owes a huge debt to:
 - **[shadPS4](https://github.com/shadps4-emu/shadPS4)** (GPL-2.0-or-later) — Vulkan video core, GCN shader recompiler, GnmDriver, VideoOut, and PKG extractor lineage.
 - **[saulob/dragons-crown-pro-pc](https://github.com/saulob/dragons-crown-pro-pc)** (GPL-2.0-or-later) — Orbis HLE runtime, loader, launcher, overlay, and packaging architecture lineage.
+- **[TLeonardUK/ds3os](https://github.com/TLeonardUK/ds3os)** (*Dark Souls - Open Server*, MIT) — Reverse engineering of FromSoftware's FRPG2 multiplayer protocol, protobuf schemas, AES-CWC-128 transport encryption, and UDP framing referenced by ScholarRecomp's local Virtual Online server.
 - **Qualcomm Snapdragon GSR 2** (BSD-3-Clause), **AMD FidelityFX Super Resolution 1 / 3** (MIT), **FFmpeg** (LGPL-2.1-or-later), **Zydis**, **SDL3**, **Dear ImGui**, **sirit**, **LibAtrac9**, **FreeType**, **BoringSSL / OpenSSL**, and **libadrenotools** — see [THIRD-PARTY-LICENSES.txt](packaging/licenses/THIRD-PARTY-LICENSES.txt).
 
 Dark Souls II: Scholar of the First Sin is © FromSoftware / Bandai Namco. This project is an independent open-source preservation effort and is not affiliated with or endorsed by FromSoftware, Bandai Namco, or Sony Interactive Entertainment.

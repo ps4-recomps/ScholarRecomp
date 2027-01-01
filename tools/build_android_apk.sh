@@ -278,7 +278,7 @@ runtime_c_sources=(
     src/runtime_content.c src/runtime_dcp.c src/runtime_eventflag.c src/runtime_fiber.c src/runtime_file.c
     src/runtime_kernel.c src/runtime_log_posix.c src/runtime_memory.c src/runtime_mp3_none.c
     src/runtime_mutex.c src/runtime_offline.c src/runtime_pad.c src/runtime_rtc.c src/runtime_rwlock.c
-    src/runtime_vonline.c src/vonline_crypto.c src/vonline_ghosts.c src/vonline_messages.c src/vonline_server.c
+    src/runtime_vonline.c src/vonline_crypto.c src/vonline_ghosts.c src/vonline_messages.c src/vonline_server.c src/vonline_world.c
     src/runtime_savedata.c src/runtime_sema.c src/runtime_services.c src/runtime_thread.c
     src/runtime_time.c src/runtime_trophy_stubs.c launcher/resolution.c recomp/runtime/aot_runtime.c
 )

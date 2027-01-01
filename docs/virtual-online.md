@@ -4,6 +4,8 @@ Virtual Online recreates Dark Souls II: Scholar of the First Sin's online ecosys
 
 The game stays single-player: all network traffic is confined to `127.0.0.1` via an embedded local FRPG2 server (`src/vonline_server.c`) and in-memory game file overlays (`src/vonline_invaders.cpp`, `src/vonline_signs.inc`). No internet connection, PSN account, or other players are required, and original game files remain untouched on disk.
 
+> **Protocol credit:** ScholarRecomp's clean-room C11 local FRPG2 server builds on the Dark Souls II / FRPG2 wire protocol, protobuf schemas, RSA / AES-CWC-128 transport crypto, and UDP framing reverse-engineered by **[TLeonardUK/ds3os](https://github.com/TLeonardUK/ds3os)** (Dark Souls - Open Server, MIT), verified against PS4 `CUSA01589` v1.02 `eboot.bin`.
+
 > **Getting started:** Choose **Gameplay → Online mode** in the launcher, or open the in-game settings overlay at any time with **Insert** (keyboard) or **Hold Select (2s)** (controller).
 
 ## Contents
@@ -214,7 +216,8 @@ All local Virtual Online state lives in your user directory alongside saves and 
 
 - **Android AOT Bundle Upgrade:** Android users upgrading from an early `DS2AOT01` v1 build need to rebuild `game_aot.bin` once in the launcher so the v2 bridge hooks (`0x4ac040` / `0x4ac0b0` / `0x296420`) are present. All Wave 3 and Wave 4 features (Duel Signs, Covenants, World Services) reuse the v2 bridge with **zero rebuild required**.
 - **Android Graphics Tip (Lost Bastille):** On Galaxy S23 Ultra (Android 15), the stock Adreno driver failed to create a graphics pipeline in The Lost Bastille, and Turnip T23 / R8 produced a black screen. Select **Turnip T30** in the launcher and restart the app if you encounter this.
-- **Technical Deep Dives & Verification Logs:**
-  - Disassembly notes, FRPG2 wire schemas, and live hardware test logs: [docs/01-research.md](01-research.md#virtual-invaders)
+- **Technical Deep Dives & References:**
+  - FRPG2 multiplayer protocol reverse engineering: **[TLeonardUK/ds3os](https://github.com/TLeonardUK/ds3os)** (*Dark Souls - Open Server*, MIT)
+  - Disassembly notes, PS4 FRPG2 wire schemas, and live hardware test logs: [docs/01-research.md](01-research.md#virtual-invaders)
   - Runtime architecture & in-memory overlay hooks: [docs/architecture.md](architecture.md#5-virtual-online-and-native-encounters)
   - Architectural decisions (`D12`–`D16`): [docs/decisions.md](decisions.md)

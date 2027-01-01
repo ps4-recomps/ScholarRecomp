@@ -59,11 +59,17 @@ Write-Step "Toolchain clang64 ($($tc.Bin)), $config"
 
 Sync-GpuDependencies
 
-if ($Clean -and (Test-Path -LiteralPath $buildDir)) {
-    Write-Step 'Cleaning build\cmake'
+$cache = Join-Path $buildDir 'CMakeCache.txt'
+$expectedHome = $root -replace '\\', '/'
+$staleSource = (Test-Path -LiteralPath $cache) -and -not (
+    (Select-String -Path $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() -replace '\\', '/' }) -contains $expectedHome
+)
+if (($Clean -or $staleSource) -and (Test-Path -LiteralPath $buildDir)) {
+    if ($staleSource -and -not $Clean) { Write-Step 'Cleaning build\cmake (source directory moved)' }
+    else { Write-Step 'Cleaning build\cmake' }
     Remove-Item -LiteralPath $buildDir -Recurse -Force
 }
-$cache = Join-Path $buildDir 'CMakeCache.txt'
 $configured = (Test-Path -LiteralPath (Join-Path $buildDir 'build.ninja')) -and (Test-Path -LiteralPath $cache) -and
     (Select-String -Path $cache -SimpleMatch "CMAKE_BUILD_TYPE:STRING=$config" -Quiet)
 if (-not $configured) {

@@ -68,6 +68,10 @@ while read -r path url commit; do
 done < "$root/gpu/deps.txt"
 
 ((clean)) && { step 'Cleaning build/cmake/linux'; rm -rf "$build_dir"; }
+if [[ -f $build_dir/CMakeCache.txt ]] && ! grep -qsFx "CMAKE_HOME_DIRECTORY:INTERNAL=$root" "$build_dir/CMakeCache.txt"; then
+    step 'Cleaning build/cmake/linux (source directory moved)'
+    rm -rf "$build_dir"
+fi
 if ! grep -qs "CMAKE_BUILD_TYPE:STRING=$config" "$build_dir/CMakeCache.txt" || [[ ! -f $build_dir/build.ninja ]]; then
     step 'Configuring'
     cmake -S "$root" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=$config \

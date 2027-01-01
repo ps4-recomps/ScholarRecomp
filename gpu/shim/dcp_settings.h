@@ -53,6 +53,8 @@ Values& Get();
 bool Read(const std::string& path, Values& values);
 /// Read() into Get() and the file Save() writes. Once, before the window and the renderer start.
 void Load(const std::string& path);
+/// Re-reads the active settings file into Get() so external UI edits (e.g. native Android drawer) apply live.
+void Reload();
 /// Writes the settings the in-game menu changes; every other line of the file is kept.
 bool Save();
 /// Writes the display mode alone (F11).

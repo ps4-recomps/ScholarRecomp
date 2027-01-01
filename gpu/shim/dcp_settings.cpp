@@ -376,6 +376,16 @@ bool SaveDisplayMode() {
     return WriteEntries({{"display_mode", DisplayModeKey()}});
 }
 
+void Reload() {
+    std::string path;
+    {
+        std::scoped_lock lock{file_mutex};
+        if (file_path.empty()) return;
+        path = Utf8(file_path);
+    }
+    Read(path, Get());
+}
+
 } // namespace DcpSettings
 
 unsigned DcpVblankFrequency() { // declared in core/emulator_settings.h (the tests build this file without it)

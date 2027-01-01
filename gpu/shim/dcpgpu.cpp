@@ -10,6 +10,9 @@
 #include <thread>
 #include <vector>
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #include <boost/asio/io_context.hpp>
 #include "common/polyfill_thread.h"
 #include "dcp_copy_pool.h"
@@ -383,3 +386,10 @@ extern "C" int dcpgpu_text_input_poll(char* out, uint64_t size) {
     }
     return state;
 }
+
+#ifdef __ANDROID__
+extern "C" JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings(JNIEnv*, jobject) {
+    DcpSettings::Reload();
+}
+#endif

@@ -197,7 +197,7 @@ $StaticLibs = @(
 # Keep SDL3 JNI_OnLoad & Java_org_libsdl_app_* + Ds2Activity SAF callbacks exported;
 # -Bsymbolic keeps internal symbols tightly bound inside libmain.so.
 $StripFlag = if ($Strip) { " -Wl,--strip-debug" } else { "" }
-$LdFlags = "--target=$TargetTriple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$StripFlag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
+$LdFlags = "--target=$TargetTriple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$StripFlag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
 
 $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("clang = $(NinjaPath $Clang)")
@@ -308,7 +308,10 @@ if (-not $SdlJar) { throw "SDL3 jar not found in $DepsPath\share\java\SDL3" }
 
 Remove-Item -Recurse -Force $ClassesDir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $ClassesDir | Out-Null
-$JavaSrcs = @(Get-ChildItem (Join-Path $RepoRoot "android\src\org\ps4recomps\scholarrecomp") -Filter "*.java" | Sort-Object Name | ForEach-Object { $_.FullName })
+$JavaSrcs = @(
+    Get-ChildItem (Join-Path $RepoRoot "android\src\org\ps4recomps\scholarrecomp") -Filter "*.java" | Sort-Object Name | ForEach-Object { $_.FullName }
+    Get-ChildItem (Join-Path $RepoRoot "third_party\orbis-common\android-ui\src\org\ps4recomps\androidui") -Filter "*.java" | Sort-Object Name | ForEach-Object { $_.FullName }
+)
 & javac --release 11 -classpath "$AndroidJar;$SdlJar" -d $ClassesDir @JavaSrcs
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 

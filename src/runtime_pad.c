@@ -20,6 +20,9 @@
 #include <time.h>
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 
 #define ERR_INVALID_ARG ((int32_t)0x80920001)
 #define ERR_INVALID_HANDLE ((int32_t)0x80920003)
@@ -72,6 +75,58 @@ typedef struct {
     int hold_after_capture;
 } PadSlot;
 static PadSlot slots[MAX_PADS]; /* slots[N-1]: player N, pad handle N */
+
+static struct {
+    uint32_t buttons;
+    uint8_t lx, ly, rx, ry, l2, r2;
+    bool left_active, right_active;
+    bool drawer_open;
+} android_touch = {0, 128, 128, 128, 128, 0, 0, false, false, false};
+
+void runtime_pad_set_touch_state(uint32_t buttons, int lx, int ly, int rx, int ry,
+                                 int left_active, int right_active, int l2, int r2) {
+    pthread_mutex_lock(&lock);
+    android_touch.buttons = buttons;
+    android_touch.lx = (uint8_t)(lx < 0 ? 0 : lx > 255 ? 255 : lx);
+    android_touch.ly = (uint8_t)(ly < 0 ? 0 : ly > 255 ? 255 : ly);
+    android_touch.rx = (uint8_t)(rx < 0 ? 0 : rx > 255 ? 255 : rx);
+    android_touch.ry = (uint8_t)(ry < 0 ? 0 : ry > 255 ? 255 : ry);
+    android_touch.left_active = left_active != 0;
+    android_touch.right_active = right_active != 0;
+    android_touch.l2 = (uint8_t)(l2 < 0 ? 0 : l2 > 255 ? 255 : l2);
+    android_touch.r2 = (uint8_t)(r2 < 0 ? 0 : r2 > 255 ? 255 : r2);
+    pthread_mutex_unlock(&lock);
+}
+
+void runtime_pad_set_drawer_open(int open) {
+    pthread_mutex_lock(&lock);
+    android_touch.drawer_open = open != 0;
+    if (open) {
+        android_touch.buttons = 0;
+        android_touch.lx = android_touch.ly = android_touch.rx = android_touch.ry = 128;
+        android_touch.l2 = android_touch.r2 = 0;
+        android_touch.left_active = android_touch.right_active = false;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+#ifdef __ANDROID__
+JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState(
+    JNIEnv *env, jobject thiz, jint buttons, jint lx, jint ly, jint rx, jint ry,
+    jboolean left_active, jboolean right_active, jint l2, jint r2) {
+    (void)env; (void)thiz;
+    runtime_pad_set_touch_state((uint32_t)buttons, (int)lx, (int)ly, (int)rx, (int)ry,
+                                left_active ? 1 : 0, right_active ? 1 : 0, (int)l2, (int)r2);
+}
+
+JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen(
+    JNIEnv *env, jobject thiz, jboolean open) {
+    (void)env; (void)thiz;
+    runtime_pad_set_drawer_open(open ? 1 : 0);
+}
+#endif
 
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u; }
 #define STICK_DEADZONE 0.10f
@@ -537,7 +592,7 @@ static void sample_host(int slot, PadData *d) {
         player1_skills=0;
         player1_stand=false;
     }
-    if (dcpgpu_overlay_captures_input()) return; /* settings menu open: neutral input */
+    if (dcpgpu_overlay_captures_input() || android_touch.drawer_open) return; /* settings menu / drawer open: neutral input */
     const bool *k=slot==0 && SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     load_button_maps();
     if (g) {
@@ -740,7 +795,7 @@ static uint32_t host_buttons(void) {
 static uint32_t list_buttons(void) {
     pthread_mutex_lock(&lock);
     read_inject();
-    uint32_t buttons=host_buttons()|injected.buttons;
+    uint32_t buttons=host_buttons()|injected.buttons|(android_touch.drawer_open ? 0u : android_touch.buttons);
     SDL_Gamepad *g=slots[0].gamepad;
     if (g) {
         const int y=SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY);
@@ -779,8 +834,19 @@ static void sample(int slot, PadData *d) {
     sample_host(slot,d);
     /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
      * name) stay hidden until released: the game would take them as a new press. */
-    if (dcpgpu_overlay_captures_input()) { s->hold_after_capture=1; walk_end("ended: menu open",NULL); return; }
+    if (dcpgpu_overlay_captures_input() || android_touch.drawer_open) { s->hold_after_capture=1; walk_end("ended: menu open",NULL); return; }
     if (slot==0) {
+        if (android_touch.buttons || android_touch.left_active || android_touch.right_active ||
+            android_touch.l2 || android_touch.r2) {
+            d->buttons |= android_touch.buttons;
+            if (android_touch.l2 > d->l2) d->l2 = android_touch.l2;
+            if (android_touch.r2 > d->r2) d->r2 = android_touch.r2;
+            if (android_touch.buttons & BTN_L2) d->l2 = 255;
+            if (android_touch.buttons & BTN_R2) d->r2 = 255;
+            if ((android_touch.buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d, 0);
+            if (android_touch.left_active) { d->left_x = android_touch.lx; d->left_y = android_touch.ly; }
+            if (android_touch.right_active) { d->right_x = android_touch.rx; d->right_y = android_touch.ry; }
+        }
         sample_player1_scripts(d);
         mouse_walk(d);
     }

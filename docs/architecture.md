@@ -96,7 +96,7 @@ PS4 GCN GPU descriptors encode **40-bit guest addresses (< 1 TiB)**, and the dir
 ### Audio, Video & Input
 * **Audio:** `src/runtime_audio.c` (SDL3 audio) + `src/runtime_ajm.c` (LibAtrac9) are already portable C across Windows, Linux, macOS, Android, and iOS.
 * **Video (`libSceAvPlayer`)** decodes the H.264/AAC prologue through Android MediaCodec or FFmpeg on Linux and Steam Deck. Windows uses FFmpeg when available and falls back to the stub. VideoToolbox is planned for Apple platforms.
-* **Input:** SDL3 gamepad (`src/runtime_pad.c`) natively covers DualSense/Xbox/MFi/Steam Deck; add an on-screen touch controller overlay (ImGui/SDL3 touch) for Android and iOS.
+* **Input & Android Shell:** SDL3 gamepad (`src/runtime_pad.c`) natively covers DualSense/Xbox/MFi/Steam Deck; on Android (`Ds2Activity.java`), the shared `third_party/orbis-common/android-ui/` (`org.ps4recomps.androidui`) shell layers a PlayStation `TouchControllerOverlay` (wired into `runtime_pad.c` via `nativeSetTouchPadState`) and a native sliding `NativeDrawerLayout` (live `ds2.ini` reload via `nativeReloadSettings`, Turnip downloader, save backup) directly over `SDLActivity`'s Vulkan surface.
 
 ## 5. Virtual Online and native encounters
 

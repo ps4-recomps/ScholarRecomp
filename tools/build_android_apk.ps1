@@ -95,9 +95,9 @@ $PortVersion = "0.1.1"
 $CMakeText = Get-Content -LiteralPath (Join-Path $RepoRoot "CMakeLists.txt") -Raw
 if ($CMakeText -match 'set\(DCP_PORT_VERSION "([^"]+)"\)') { $PortVersion = $Matches[1] }
 
-$CFlags = "--target=$TargetTriple -fPIC -O2 -g -std=gnu11 -DDCP_AOT_BACKEND=1 -DDCP_AOT_DYNAMIC=1 -DDCP_ANDROID_APK=1 -Wall -Wextra -Werror -Wno-unused-function -fno-omit-frame-pointer -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/src -I$RepoFwd/launcher -I$RepoFwd/recomp/runtime -I$DepsFwd/include -I$DepsFwd/include/freetype2"
+$CFlags = "--target=$TargetTriple -fPIC -O2 -g -std=gnu11 -DDCP_AOT_BACKEND=1 -DDCP_AOT_DYNAMIC=1 -DDCP_ANDROID_APK=1 -Wall -Wextra -Werror -Wno-unused-function -fno-omit-frame-pointer -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/src -I$RepoFwd/launcher -I$RepoFwd/recomp/runtime -I$RepoFwd/third_party/orbis-common/vonline/include -I$RepoFwd/third_party/orbis-common/vonline/include/orbis_vonline -I$DepsFwd/include -I$DepsFwd/include/freetype2"
 $TrgCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++17 -fexceptions -Wno-deprecated-declarations -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd/third_party/trg-launcher/include -I$RepoFwd/gpu/third_party/imgui -I$DepsFwd/include"
-$LauncherCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\`"$PortVersion\`" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/launcher -I$RepoFwd/recomp -I$RepoFwd/src -I$RepoFwd/gpu/shim -I$RepoFwd/gpu/third_party/imgui -I$RepoFwd/third_party/trg-launcher/include -I$DepsFwd/include"
+$LauncherCxxFlags = "--target=$TargetTriple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\`"$PortVersion\`" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$RepoFwd/= -I$RepoFwd -I$RepoFwd/launcher -I$RepoFwd/recomp -I$RepoFwd/src -I$RepoFwd/gpu/shim -I$RepoFwd/gpu/third_party/imgui -I$RepoFwd/third_party/trg-launcher/include -I$RepoFwd/third_party/orbis-common/pkg/include -I$RepoFwd/third_party/orbis-common/pkg/include/orbis_pkg -I$DepsFwd/include"
 $Atrac9CFlags = "--target=$TargetTriple -fPIC -O2 -w -std=gnu11"
 $FontCFlags = "$CFlags -DDCP_NOTO_SANS_PATH=\`"$NotoSans\`""
 
@@ -119,7 +119,7 @@ $RuntimeCSources = @(
     "src\runtime_mutex.c",
     "src\runtime_offline.c",
     "src\runtime_vonline.c",
-    "src\vonline_crypto.c",
+    "third_party\orbis-common\vonline\src\vonline_crypto.c",
     "src\vonline_ghosts.c",
     "src\vonline_messages.c",
     "src\vonline_server.c",
@@ -151,7 +151,7 @@ $LauncherCxxSources = @(
     "launcher\aot_builder.cpp",
     "launcher\boot_image.cpp",
     "launcher\controllers.cpp",
-    "launcher\crypto_openssl.cpp",
+    "third_party\orbis-common\pkg\src\crypto_openssl.cpp",
     "launcher\file_browser.cpp",
     "launcher\game_files.cpp",
     "launcher\game_install.cpp",
@@ -160,7 +160,7 @@ $LauncherCxxSources = @(
     "launcher\launcher.cpp",
     "launcher\options.cpp",
     "launcher\package_browser.cpp",
-    "launcher\pkg_extract.cpp",
+    "third_party\orbis-common\pkg\src\pkg_extract.cpp",
     "launcher\problem_dialog.cpp",
     "launcher\settings.cpp",
     "launcher\shift_key.cpp",

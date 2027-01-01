@@ -33,21 +33,22 @@ target_link_libraries(dcp_imgui_sdl PUBLIC SDL3::SDL3)
 # no window needed (tests link only this).
 find_package(ZLIB REQUIRED)
 add_library(dcp_launcher_core STATIC aot_builder.cpp boot_image.cpp controllers.cpp file_browser.cpp game_files.cpp
-    game_install.cpp game_profile.cpp options.cpp paths.cpp pkg_extract.cpp resolution.c settings.cpp trophy_content.cpp
+    game_install.cpp game_profile.cpp options.cpp paths.cpp ${ORBIS_COMMON_DIR}/pkg/src/pkg_extract.cpp resolution.c settings.cpp trophy_content.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_data.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_key.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_pack.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_runtime.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_service.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_store.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_view.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trp_archive.cpp)
-target_include_directories(dcp_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(dcp_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src
+    ${ORBIS_COMMON_DIR}/pkg/include ${ORBIS_COMMON_DIR}/pkg/include/orbis_pkg)
 target_link_libraries(dcp_launcher_core PUBLIC trg_core SDL3::SDL3 PRIVATE ZLIB::ZLIB)
 # Hashes and ciphers: CNG on Windows, OpenSSL's libcrypto elsewhere.
 if (WIN32)
-    target_sources(dcp_launcher_core PRIVATE crypto_win.cpp)
+    target_sources(dcp_launcher_core PRIVATE ${ORBIS_COMMON_DIR}/pkg/src/crypto_win.cpp)
     target_link_libraries(dcp_launcher_core PRIVATE bcrypt PUBLIC iphlpapi ws2_32)
     set(DCP_LOG_SOURCE ${PROJECT_SOURCE_DIR}/src/runtime_log.c)
 else()
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-    target_sources(dcp_launcher_core PRIVATE crypto_openssl.cpp)
+    target_sources(dcp_launcher_core PRIVATE ${ORBIS_COMMON_DIR}/pkg/src/crypto_openssl.cpp)
     target_link_libraries(dcp_launcher_core PRIVATE OpenSSL::Crypto)
     set(DCP_LOG_SOURCE ${PROJECT_SOURCE_DIR}/src/runtime_log_posix.c)
 endif()

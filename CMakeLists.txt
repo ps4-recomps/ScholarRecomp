@@ -42,6 +42,14 @@ find_package(ZLIB REQUIRED)
 # Zydis (also used by the video core): decoding guest code for red-zone protection (src/redzone.c).
 find_package(Zydis REQUIRED)
 
+set(ORBIS_COMMON_DIR ${CMAKE_SOURCE_DIR}/third_party/orbis-common)
+set(ORBIS_COMMON_INCLUDES
+    ${ORBIS_COMMON_DIR}/pal/include ${ORBIS_COMMON_DIR}/pal/include/orbis_pal
+    ${ORBIS_COMMON_DIR}/vfs/include ${ORBIS_COMMON_DIR}/vfs/include/orbis_vfs
+    ${ORBIS_COMMON_DIR}/pkg/include ${ORBIS_COMMON_DIR}/pkg/include/orbis_pkg
+    ${ORBIS_COMMON_DIR}/vonline/include ${ORBIS_COMMON_DIR}/vonline/include/orbis_vonline
+)
+
 add_subdirectory(gpu)
 add_subdirectory(launcher)
 add_subdirectory(recomp)
@@ -69,7 +77,7 @@ set(DCP_RUNTIME_SOURCES
     src/runtime_sema.c
     src/runtime_services.c
     src/runtime_vonline.c
-    src/vonline_crypto.c
+    ${ORBIS_COMMON_DIR}/vonline/src/vonline_crypto.c
     src/vonline_ghosts.c
     src/vonline_invaders.cpp
     src/vonline_messages.c
@@ -88,7 +96,7 @@ if (WIN32)
     # Relink when the application icon, the manifest or the version changes.
     set_source_files_properties(src/ds2-loader.rc PROPERTIES OBJECT_DEPENDS
         "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/ds2-loader.manifest;${CMAKE_BINARY_DIR}/generated/dcp_version.h")
-    set(DCP_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/redzone.c src/ds2-loader.rc)
+    set(DCP_PLATFORM_SOURCES ${ORBIS_COMMON_DIR}/pal/src/compat_win.c src/runtime_log.c ${ORBIS_COMMON_DIR}/pal/src/redzone.c src/ds2-loader.rc)
 else()
     set(DCP_PLATFORM_SOURCES src/runtime_log_posix.c)
 endif()
@@ -100,7 +108,7 @@ add_library(atrac9 STATIC ${DCP_ATRAC9_SOURCES})
 target_compile_options(atrac9 PRIVATE -w)
 target_link_libraries(ds2-loader PRIVATE atrac9)
 target_include_directories(ds2-loader PRIVATE ${CMAKE_SOURCE_DIR})
-target_include_directories(ds2-loader PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(ds2-loader PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated ${ORBIS_COMMON_INCLUDES})
 target_compile_options(ds2-loader PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
 target_compile_options(ds2-loader PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 if (WIN32)
@@ -136,9 +144,9 @@ target_link_libraries(ds2-invader-tests PRIVATE ZLIB::ZLIB Threads::Threads)
 # Focused tests of the text dialog and the system font set through the import resolver (tools/test.ps1,
 # tools/build.sh --test); not part of the default build.
 add_executable(dcp-text-tests EXCLUDE_FROM_ALL tests/text_tests.c ${DCP_RUNTIME_SOURCES}
-    $<$<BOOL:${WIN32}>:src/compat_win.c src/runtime_log.c> $<$<NOT:$<BOOL:${WIN32}>>:src/runtime_log_posix.c>)
+    $<$<BOOL:${WIN32}>:${ORBIS_COMMON_DIR}/pal/src/compat_win.c src/runtime_log.c> $<$<NOT:$<BOOL:${WIN32}>>:src/runtime_log_posix.c>)
 set_target_properties(dcp-text-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_include_directories(dcp-text-tests PRIVATE ${CMAKE_SOURCE_DIR} src launcher ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(dcp-text-tests PRIVATE ${CMAKE_SOURCE_DIR} src launcher ${CMAKE_BINARY_DIR}/generated ${ORBIS_COMMON_INCLUDES})
 target_compile_definitions(dcp-text-tests PRIVATE DCP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(dcp-text-tests PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
 if (WIN32)
@@ -171,7 +179,7 @@ target_compile_options(dcp-window-tests PRIVATE -Wall -Wextra -Werror)
 
 # Focused tests of the save-data mounts (tools/test.ps1); not part of the default build.
 add_executable(dcp-savedata-tests EXCLUDE_FROM_ALL tests/savedata_tests.c)
-target_include_directories(dcp-savedata-tests PRIVATE src)
+target_include_directories(dcp-savedata-tests PRIVATE src ${ORBIS_COMMON_INCLUDES})
 target_compile_definitions(dcp-savedata-tests PRIVATE DCP_SAVEDATA_TEST_ROOT="${CMAKE_BINARY_DIR}/savedata-tests")
 target_compile_options(dcp-savedata-tests PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
 if (WIN32)
@@ -183,7 +191,7 @@ endif()
 if (WIN32)
     # Focused tests of the guest memory layer on Windows (tools/test.ps1); not part of the default build.
     add_executable(dcp-memory-tests EXCLUDE_FROM_ALL tests/memory_tests.c)
-    target_include_directories(dcp-memory-tests PRIVATE src)
+    target_include_directories(dcp-memory-tests PRIVATE src ${ORBIS_COMMON_INCLUDES})
     target_compile_definitions(dcp-memory-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
     target_compile_options(dcp-memory-tests PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(dcp-memory-tests PRIVATE onecore -pthread)
@@ -193,7 +201,7 @@ endif()
 if (NOT WIN32)
     # Focused tests of the memory and fiber layers (tools/build.sh --test); not part of the default build.
     add_executable(dcp-runtime-tests EXCLUDE_FROM_ALL tests/runtime_tests.c src/runtime_memory.c src/runtime_fiber.c src/runtime_thread.c)
-    target_include_directories(dcp-runtime-tests PRIVATE src)
+    target_include_directories(dcp-runtime-tests PRIVATE src ${ORBIS_COMMON_INCLUDES})
     target_compile_options(dcp-runtime-tests PRIVATE -Wall -Wextra -Werror -fno-omit-frame-pointer)
     target_link_libraries(dcp-runtime-tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()

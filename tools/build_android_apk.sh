@@ -264,9 +264,9 @@ version=${version:-0.1.0}
 target_triple="aarch64-linux-android$api_level"
 noto_sans="$root/third_party/fonts/NotoSans-Regular.ttf"
 
-cflags="--target=$target_triple -fPIC -O2 -g -std=gnu11 -DDCP_AOT_BACKEND=1 -DDCP_AOT_DYNAMIC=1 -DDCP_ANDROID_APK=1 -Wall -Wextra -Werror -Wno-unused-function -fno-omit-frame-pointer -fmacro-prefix-map=$root/= -I$root -I$root/src -I$root/launcher -I$root/recomp/runtime -I$inc_dir -I$inc_dir/freetype2"
+cflags="--target=$target_triple -fPIC -O2 -g -std=gnu11 -DDCP_AOT_BACKEND=1 -DDCP_AOT_DYNAMIC=1 -DDCP_ANDROID_APK=1 -Wall -Wextra -Werror -Wno-unused-function -fno-omit-frame-pointer -fmacro-prefix-map=$root/= -I$root -I$root/src -I$root/launcher -I$root/recomp/runtime -I$root/third_party/orbis-common/vonline/include -I$root/third_party/orbis-common/vonline/include/orbis_vonline -I$inc_dir -I$inc_dir/freetype2"
 trg_cxxflags="--target=$target_triple -fPIC -O2 -std=c++17 -fexceptions -Wno-deprecated-declarations -fmacro-prefix-map=$root/= -I$root/third_party/trg-launcher/include -I$root/gpu/third_party/imgui -I$inc_dir"
-launcher_cxxflags="--target=$target_triple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\\\"$version\\\" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$root/= -I$root -I$root/launcher -I$root/recomp -I$root/src -I$root/gpu/shim -I$root/gpu/third_party/imgui -I$root/third_party/trg-launcher/include -I$inc_dir"
+launcher_cxxflags="--target=$target_triple -fPIC -O2 -std=c++20 -fexceptions -DDCP_AOT_DYNAMIC=1 -DDCP_PORT_VERSION=\\\"$version\\\" -Wall -Wextra -Wno-unused-parameter -fmacro-prefix-map=$root/= -I$root -I$root/launcher -I$root/recomp -I$root/src -I$root/gpu/shim -I$root/gpu/third_party/imgui -I$root/third_party/trg-launcher/include -I$root/third_party/orbis-common/pkg/include -I$root/third_party/orbis-common/pkg/include/orbis_pkg -I$inc_dir"
 atrac9_cflags="--target=$target_triple -fPIC -O2 -w -std=gnu11"
 font_cflags="$cflags -DDCP_NOTO_SANS_PATH=\\\"$noto_sans\\\""
 strip_flag=""
@@ -278,7 +278,7 @@ runtime_c_sources=(
     src/runtime_content.c src/runtime_dcp.c src/runtime_eventflag.c src/runtime_fiber.c src/runtime_file.c
     src/runtime_kernel.c src/runtime_log_posix.c src/runtime_memory.c src/runtime_mp3_none.c
     src/runtime_mutex.c src/runtime_offline.c src/runtime_pad.c src/runtime_rtc.c src/runtime_rwlock.c
-    src/runtime_vonline.c src/vonline_crypto.c src/vonline_ghosts.c src/vonline_messages.c src/vonline_server.c src/vonline_world.c
+    src/runtime_vonline.c third_party/orbis-common/vonline/src/vonline_crypto.c src/vonline_ghosts.c src/vonline_messages.c src/vonline_server.c src/vonline_world.c
     src/runtime_savedata.c src/runtime_sema.c src/runtime_services.c src/runtime_thread.c
     src/runtime_time.c src/runtime_trophy_stubs.c launcher/resolution.c recomp/runtime/aot_runtime.c
 )
@@ -290,10 +290,10 @@ launcher_cxx_sources=(
     src/vonline_invaders.cpp
     gpu/third_party/imgui/backends/imgui_impl_sdl3.cpp
     gpu/third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp
-    launcher/aot_builder.cpp launcher/boot_image.cpp launcher/controllers.cpp launcher/crypto_openssl.cpp
+    launcher/aot_builder.cpp launcher/boot_image.cpp launcher/controllers.cpp third_party/orbis-common/pkg/src/crypto_openssl.cpp
     launcher/file_browser.cpp launcher/game_files.cpp launcher/game_install.cpp launcher/game_profile.cpp
     launcher/host.cpp launcher/launcher.cpp launcher/options.cpp launcher/package_browser.cpp
-    launcher/pkg_extract.cpp launcher/problem_dialog.cpp launcher/settings.cpp launcher/shift_key.cpp
+    third_party/orbis-common/pkg/src/pkg_extract.cpp launcher/problem_dialog.cpp launcher/settings.cpp launcher/shift_key.cpp
     recomp/boot_image.cpp recomp/eh_frame.cpp recomp/cfg.cpp recomp/arm64_emit.cpp
     recomp/arm64_asm.cpp recomp/lifter.cpp recomp/lifter_simd.cpp
 )

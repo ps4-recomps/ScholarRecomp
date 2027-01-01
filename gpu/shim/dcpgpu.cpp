@@ -50,6 +50,8 @@ int32_t* runtime_errno(void);
 void runtime_memory_set_gpu_hooks(RuntimeGpuRange map, RuntimeGpuRange unmap, RuntimeGpuRange invalidate);
 // runtime_log.c
 void runtime_log_flush(void);
+// runtime_audio.c
+void runtime_audio_set_paused(int paused);
 // set by the loader (src/dcpgpu.h)
 void (*dcpgpu_watch_writes)(const void* address, const char* what) = nullptr;
 }
@@ -391,5 +393,11 @@ extern "C" int dcpgpu_text_input_poll(char* out, uint64_t size) {
 extern "C" JNIEXPORT void JNICALL
 Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings(JNIEnv*, jobject) {
     DcpSettings::Reload();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetGamePaused(JNIEnv*, jobject, jboolean paused) {
+    DcpSettings::SetPaused(paused != 0);
+    runtime_audio_set_paused(paused ? 1 : 0);
 }
 #endif

@@ -1,4 +1,5 @@
 #include "aot_builder.h"
+#include "trophy_content.h"
 
 #include <atomic>
 #include <chrono>
@@ -322,6 +323,91 @@ Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked(JNIEnv* env, 
     g_driver_name = to_str(jname);
     g_driver_err = to_str(jerr);
     g_driver_ready = true;
+}
+
+static void AppendJsonEscaped(std::string& out, const std::string& s) {
+    out.push_back('"');
+    for (unsigned char c : s) {
+        switch (c) {
+        case '"':  out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                out += buf;
+            } else {
+                out.push_back(static_cast<char>(c));
+            }
+            break;
+        }
+    }
+    out.push_back('"');
+}
+
+static const char* TrophyGradeName(dcp::trophies::Grade g) {
+    switch (g) {
+    case dcp::trophies::Grade::kPlatinum: return "platinum";
+    case dcp::trophies::Grade::kGold:     return "gold";
+    case dcp::trophies::Grade::kSilver:   return "silver";
+    case dcp::trophies::Grade::kBronze:   return "bronze";
+    default:                              return "bronze";
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeGetTrophiesJson(
+    JNIEnv* env, jobject, jstring japp0, jstring juser) {
+    auto to_str = [&](jstring s) -> std::string {
+        if (!s) return {};
+        const char* p = env->GetStringUTFChars(s, nullptr);
+        std::string r = p ? p : "";
+        if (p) env->ReleaseStringUTFChars(s, p);
+        return r;
+    };
+    const std::string app0 = to_str(japp0);
+    const std::string user = to_str(juser);
+    const dcp::TrophyPageContent page = dcp::LoadTrophyPage(app0, user);
+
+    std::string out = "{";
+    if (page.state == dcp::TrophyPageState::kList) {
+        out += "\"state\":\"list\",\"title\":";
+        AppendJsonEscaped(out, page.view.title);
+        out += ",\"unlocked\":" + std::to_string(page.view.unlocked);
+        out += ",\"total\":" + std::to_string(page.view.total);
+        out += ",\"percent\":" + std::to_string(page.view.percent);
+        out += ",\"items\":[";
+        for (size_t i = 0; i < page.view.rows.size(); ++i) {
+            const auto& r = page.view.rows[i];
+            if (i) out.push_back(',');
+            out += "{\"id\":" + std::to_string(r.id);
+            out += ",\"grade\":\"";
+            out += TrophyGradeName(r.grade);
+            out += "\",\"unlocked\":";
+            out += r.unlocked ? "true" : "false";
+            out += ",\"masked\":";
+            out += r.masked ? "true" : "false";
+            out += ",\"unlock_time\":" + std::to_string(r.unlock_time);
+            out += ",\"name\":";
+            AppendJsonEscaped(out, r.name);
+            out += ",\"detail\":";
+            AppendJsonEscaped(out, r.detail);
+            out.push_back('}');
+        }
+        out += "]";
+    } else {
+        out += "\"state\":\"nolist\",\"saved_unlocks\":" + std::to_string(page.saved_unlocks.size());
+        out += ",\"note\":";
+        const std::string note = page.key_configured
+            ? "No trophy pack found in app0/sce_sys/trophy/."
+            : "Trophy titles require the optional trophy decryption key (user/trophy_key.txt). Local trophy unlocks are still tracked automatically.";
+        AppendJsonEscaped(out, note);
+    }
+    out.push_back('}');
+    return env->NewStringUTF(out.c_str());
 }
 }
 #endif

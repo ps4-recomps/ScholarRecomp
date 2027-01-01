@@ -55,6 +55,9 @@ bool Read(const std::string& path, Values& values);
 void Load(const std::string& path);
 /// Re-reads the active settings file into Get() so external UI edits (e.g. native Android drawer) apply live.
 void Reload();
+/// Pauses/resumes guest vblank cadence cleanly (used by Android native drawer Pause item).
+void SetPaused(bool paused);
+bool IsPaused();
 /// Writes the settings the in-game menu changes; every other line of the file is kept.
 bool Save();
 /// Writes the display mode alone (F11).

@@ -132,7 +132,6 @@ $RuntimeCSources = @(
     "src\runtime_services.c",
     "src\runtime_thread.c",
     "src\runtime_time.c",
-    "src\runtime_trophy_stubs.c",
     "launcher\resolution.c",
     "recomp\runtime\aot_runtime.c"
 )
@@ -164,6 +163,15 @@ $LauncherCxxSources = @(
     "launcher\problem_dialog.cpp",
     "launcher\settings.cpp",
     "launcher\shift_key.cpp",
+    "launcher\trophy_content.cpp",
+    "src\trophies\trophy_data.cpp",
+    "src\trophies\trophy_key.cpp",
+    "src\trophies\trophy_pack.cpp",
+    "src\trophies\trophy_runtime.cpp",
+    "src\trophies\trophy_service.cpp",
+    "src\trophies\trophy_store.cpp",
+    "src\trophies\trophy_view.cpp",
+    "src\trophies\trp_archive.cpp",
     "recomp\boot_image.cpp",
     "recomp\eh_frame.cpp",
     "recomp\cfg.cpp",
@@ -197,7 +205,7 @@ $StaticLibs = @(
 # Keep SDL3 JNI_OnLoad & Java_org_libsdl_app_* + Ds2Activity SAF callbacks exported;
 # -Bsymbolic keeps internal symbols tightly bound inside libmain.so.
 $StripFlag = if ($Strip) { " -Wl,--strip-debug" } else { "" }
-$LdFlags = "--target=$TargetTriple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$StripFlag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
+$LdFlags = "--target=$TargetTriple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$StripFlag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetGamePaused -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetVibrationEnabled -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetPadRemap -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeGetTrophiesJson -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
 
 $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("clang = $(NinjaPath $Clang)")

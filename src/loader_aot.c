@@ -22,6 +22,7 @@
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
 #include "dcp_launcher.h"
+#include "trophies/trophy_runtime.h"
 #include "vonline_invaders.h"
 #endif
 
@@ -525,6 +526,7 @@ int main(int argc, char **argv) {
         sfo_value(sfo, "ATTRIBUTE", NULL, 0, &attributes);
         snprintf(settings_file, sizeof(settings_file), "%s/ds2.ini", user_dir ? user_dir : ".");
 #ifdef DCP_ANDROID_APK
+        trophy_runtime_configure(app0, user_dir ? user_dir : "user");
         runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir ? user_dir : ".");
         runtime_vonline_patch_image(g_image, size);
         if (runtime_vonline_enabled()) {

@@ -9,6 +9,8 @@ enum GpuReadbacksMode : int { Disabled, Relaxed, Precise };
 
 /// The vblank rate: 120 Hz with the 120 FPS frame rate cap, else 60 Hz (dcp_settings.cpp). Live.
 unsigned DcpVblankFrequency();
+/// Blocks the vblank wait cleanly while the Android native drawer has paused the game.
+void DcpWaitWhilePaused();
 
 class EmulatorSettingsImpl {
 public:

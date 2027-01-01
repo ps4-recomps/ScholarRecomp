@@ -298,5 +298,14 @@ static const RuntimeExport exports[]={
     {"sceAudioOutSetVolume",audio_volume}, {"sceAudioOutGetPortState",audio_state},
     {"sceAudioOutGetLastOutputTime",audio_last_time},
 };
+void runtime_audio_set_paused(int paused) {
+    pthread_mutex_lock(&table_lock);
+    for (int i=0;i<PORTS;++i) {
+        if (!ports[i].used || !ports[i].stream) continue;
+        if (paused) SDL_PauseAudioStreamDevice(ports[i].stream);
+        else SDL_ResumeAudioStreamDevice(ports[i].stream);
+    }
+    pthread_mutex_unlock(&table_lock);
+}
 uintptr_t runtime_audio_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_audio_report(void) { printf("Runtime: audio ports opened=%zu, buffers output=%zu\n",ports_opened,buffers_out); }

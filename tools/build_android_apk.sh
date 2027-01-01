@@ -271,7 +271,7 @@ atrac9_cflags="--target=$target_triple -fPIC -O2 -w -std=gnu11"
 font_cflags="$cflags -DDCP_NOTO_SANS_PATH=\\\"$noto_sans\\\""
 strip_flag=""
 ((strip_so)) && strip_flag=" -Wl,--strip-debug"
-ldflags="--target=$target_triple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$strip_flag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
+ldflags="--target=$target_triple -shared -static-libstdc++ -Wl,-Bsymbolic -Wl,--exclude-libs,liblinkernsbypass.a -Wl,--exclude-libs,libadrenotools.a -Wl,--gc-sections$strip_flag -Wl,-u,JNI_OnLoad -Wl,-u,SDL_main -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnPkgPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeOnDriverPicked -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetTouchPadState -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeReloadSettings -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetGamePaused -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetVibrationEnabled -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetPadRemap -Wl,-u,Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeGetTrophiesJson -lvulkan -lz -landroid -lmediandk -llog -lOpenSLES -lGLESv2 -lEGL -lm -ldl"
 
 runtime_c_sources=(
     src/loader_aot.c src/runtime.c src/runtime_ajm.c src/runtime_audio.c src/runtime_avplayer.c
@@ -280,7 +280,7 @@ runtime_c_sources=(
     src/runtime_mutex.c src/runtime_offline.c src/runtime_pad.c src/runtime_rtc.c src/runtime_rwlock.c
     src/runtime_vonline.c third_party/orbis-common/vonline/src/vonline_crypto.c src/vonline_ghosts.c src/vonline_messages.c src/vonline_server.c src/vonline_world.c
     src/runtime_savedata.c src/runtime_sema.c src/runtime_services.c src/runtime_thread.c
-    src/runtime_time.c src/runtime_trophy_stubs.c launcher/resolution.c recomp/runtime/aot_runtime.c
+    src/runtime_time.c launcher/resolution.c recomp/runtime/aot_runtime.c
 )
 trg_cxx_sources=(
     third_party/trg-launcher/src/settings.cpp third_party/trg-launcher/src/platform.cpp
@@ -294,6 +294,9 @@ launcher_cxx_sources=(
     launcher/file_browser.cpp launcher/game_files.cpp launcher/game_install.cpp launcher/game_profile.cpp
     launcher/host.cpp launcher/launcher.cpp launcher/options.cpp launcher/package_browser.cpp
     third_party/orbis-common/pkg/src/pkg_extract.cpp launcher/problem_dialog.cpp launcher/settings.cpp launcher/shift_key.cpp
+    launcher/trophy_content.cpp src/trophies/trophy_data.cpp src/trophies/trophy_key.cpp src/trophies/trophy_pack.cpp
+    src/trophies/trophy_runtime.cpp src/trophies/trophy_service.cpp src/trophies/trophy_store.cpp
+    src/trophies/trophy_view.cpp src/trophies/trp_archive.cpp
     recomp/boot_image.cpp recomp/eh_frame.cpp recomp/cfg.cpp recomp/arm64_emit.cpp
     recomp/arm64_asm.cpp recomp/lifter.cpp recomp/lifter_simd.cpp
 )

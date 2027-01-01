@@ -81,7 +81,23 @@ static struct {
     uint8_t lx, ly, rx, ry, l2, r2;
     bool left_active, right_active;
     bool drawer_open;
-} android_touch = {0, 128, 128, 128, 128, 0, 0, false, false, false};
+    bool vibration_enabled;
+    bool pad_remap_active;
+    uint32_t pad_remap[16]; /* index matches ps_names[0..15] -> target bitmask (0 = none) */
+} android_touch = {0, 128, 128, 128, 128, 0, 0, false, false, false, true, false, {0}};
+
+void runtime_pad_set_vibration_enabled(int enabled) {
+    pthread_mutex_lock(&lock);
+    android_touch.vibration_enabled = enabled != 0;
+    if (!android_touch.vibration_enabled) {
+        for (int i = 0; i < MAX_PADS; ++i) {
+            if (slots[i].gamepad) SDL_RumbleGamepad(slots[i].gamepad, 0, 0, 0);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void set_pad_remap_locked(const char *spec);
 
 void runtime_pad_set_touch_state(uint32_t buttons, int lx, int ly, int rx, int ry,
                                  int left_active, int right_active, int l2, int r2) {
@@ -125,6 +141,24 @@ Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetDrawerOpen(
     JNIEnv *env, jobject thiz, jboolean open) {
     (void)env; (void)thiz;
     runtime_pad_set_drawer_open(open ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetVibrationEnabled(
+    JNIEnv *env, jobject thiz, jboolean enabled) {
+    (void)env; (void)thiz;
+    runtime_pad_set_vibration_enabled(enabled ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL
+Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetPadRemap(
+    JNIEnv *env, jobject thiz, jstring jspec) {
+    (void)thiz;
+    const char *spec = jspec ? (*env)->GetStringUTFChars(env, jspec, NULL) : NULL;
+    pthread_mutex_lock(&lock);
+    set_pad_remap_locked(spec ? spec : "");
+    pthread_mutex_unlock(&lock);
+    if (spec) (*env)->ReleaseStringUTFChars(env, jspec, spec);
 }
 #endif
 
@@ -280,6 +314,54 @@ static const struct { const char *name; uint32_t ps; } ps_names[]={
     {"options",BTN_OPTIONS}, {"touchpad",BTN_TOUCHPAD},
     {"up",BTN_UP}, {"down",BTN_DOWN}, {"left",BTN_LEFT}, {"right",BTN_RIGHT},
 };
+
+static int ps_name_index(const char *name) {
+    for (int i = 0; i < 16; ++i) {
+        if (!SDL_strcasecmp(name, ps_names[i].name)) return i;
+    }
+    return -1;
+}
+
+static void set_pad_remap_locked(const char *spec) {
+    for (int i = 0; i < 16; ++i) android_touch.pad_remap[i] = ps_names[i].ps;
+    android_touch.pad_remap_active = false;
+    if (!spec || !*spec) return;
+    char copy[512];
+    snprintf(copy, sizeof(copy), "%s", spec);
+    char *entry = copy;
+    while (entry) {
+        char *next = strchr(entry, ',');
+        if (next) *next++ = 0;
+        char *eq = strchr(entry, '=');
+        if (eq) {
+            *eq = 0;
+            const int from = ps_name_index(entry);
+            const char *to_str = eq + 1;
+            if (from >= 0) {
+                if (!SDL_strcasecmp(to_str, "none")) {
+                    android_touch.pad_remap[from] = 0;
+                    android_touch.pad_remap_active = true;
+                } else {
+                    const int to = ps_name_index(to_str);
+                    if (to >= 0 && to != from) {
+                        android_touch.pad_remap[from] = ps_names[to].ps;
+                        android_touch.pad_remap_active = true;
+                    }
+                }
+            }
+        }
+        entry = next;
+    }
+}
+
+static uint32_t remap_physical_buttons(uint32_t raw) {
+    if (!android_touch.pad_remap_active || !raw) return raw;
+    uint32_t out = 0;
+    for (int i = 0; i < 16; ++i) {
+        if (raw & ps_names[i].ps) out |= android_touch.pad_remap[i];
+    }
+    return out;
+}
 /* Keyboard map sources are SDL scancodes, or MOUSE_SOURCE + an SDL mouse button. */
 #define MOUSE_SOURCE ((int)SDL_SCANCODE_COUNT)
 static const struct { const char *name; int button; } mouse_names[]={
@@ -604,8 +686,16 @@ static void sample_host(int slot, PadData *d) {
         d->l2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
         if (d->l2>30) d->buttons|=BTN_L2;
         if (d->r2>30) d->buttons|=BTN_R2;
-        if (mapped & BTN_L2) d->l2=255;
-        if (mapped & BTN_R2) d->r2=255;
+        if (android_touch.pad_remap_active) {
+            d->buttons = remap_physical_buttons(d->buttons);
+            if (!(d->buttons & BTN_L2)) d->l2 = 0;
+            else if (d->l2 < 31) d->l2 = 255;
+            if (!(d->buttons & BTN_R2)) d->r2 = 0;
+            else if (d->r2 < 31) d->r2 = 255;
+        } else {
+            if (mapped & BTN_L2) d->l2=255;
+            if (mapped & BTN_R2) d->r2=255;
+        }
         if (SDL_GetNumGamepadTouchpads(g)>0) {
             const int fingers=SDL_GetNumGamepadTouchpadFingers(g,0);
             for (int finger=0;finger<fingers && d->touch_count<2;++finger) {
@@ -922,7 +1012,7 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     pthread_mutex_lock(&lock);
     refresh_gamepads();
     SDL_Gamepad *g=slots[slot].gamepad;
-    const bool sent=g && SDL_RumbleGamepad(g,(uint16_t)(param[0]*257),(uint16_t)(param[1]*257),1000);
+    const bool sent=android_touch.vibration_enabled && g && SDL_RumbleGamepad(g,(uint16_t)(param[0]*257),(uint16_t)(param[1]*257),1000);
     ++vibrations;
     if (param[0] || param[1]) ++vibrations_on;
     static int logged;

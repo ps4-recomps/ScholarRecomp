@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +20,9 @@ namespace {
 
 std::filesystem::path file_path;
 std::mutex file_mutex; // the menu (present thread) and F11 (window thread) both write
+std::mutex pause_mutex;
+std::condition_variable pause_cv;
+std::atomic<bool> game_paused{false};
 
 constexpr const char* FileHeader[] = {
     "# Dark Souls II: Scholar of the First Sin user settings (the launcher and the in-game menu write this file).",
@@ -386,7 +390,25 @@ void Reload() {
     Read(path, Get());
 }
 
+void SetPaused(bool paused) {
+    {
+        std::scoped_lock lock{pause_mutex};
+        game_paused.store(paused, std::memory_order_release);
+    }
+    if (!paused) pause_cv.notify_all();
+}
+
+bool IsPaused() {
+    return game_paused.load(std::memory_order_acquire);
+}
+
 } // namespace DcpSettings
+
+void DcpWaitWhilePaused() {
+    if (!DcpSettings::IsPaused()) return;
+    std::unique_lock lock{DcpSettings::pause_mutex};
+    DcpSettings::pause_cv.wait(lock, []() { return !DcpSettings::game_paused.load(std::memory_order_acquire); });
+}
 
 unsigned DcpVblankFrequency() { // declared in core/emulator_settings.h (the tests build this file without it)
     const int cap = DcpSettings::Get().frame_rate_cap.load(std::memory_order_relaxed);

@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.provider.OpenableColumns;
 import android.system.Os;
 import android.util.Log;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,27 +25,38 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
+import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.libsdl.app.SDLActivity;
+import org.ps4recomps.androidui.AppUpdateDialog;
+import org.ps4recomps.androidui.ButtonRemapDialog;
 import org.ps4recomps.androidui.ControllerOpacityDialog;
 import org.ps4recomps.androidui.IniFile;
+import org.ps4recomps.androidui.LogReportHelper;
 import org.ps4recomps.androidui.NativeDrawerLayout;
 import org.ps4recomps.androidui.SaveArchiveHelper;
 import org.ps4recomps.androidui.SettingsDialogBuilder;
 import org.ps4recomps.androidui.TouchControllerOverlay;
 import org.ps4recomps.androidui.TouchPadSink;
+import org.ps4recomps.androidui.TrophiesDialog;
 import org.ps4recomps.androidui.VulkanDriverStore;
 
 public class Ds2Activity extends SDLActivity implements TouchPadSink {
     private static final String TAG = "DS2SotFS";
+    private static final String GITHUB_REPO = "ps4-recomps/ScholarRecomp";
     private static final String PREFS_NAME = "scholarrecomp_ui";
     private static final String PREF_TOUCH_ENABLED = "touch_overlay_enabled";
+    private static final String PREF_VIBRATION = "vibration_enabled";
     private static final int REQ_PICK_PKG = 2001;
     private static final int REQ_PICK_DRIVER = 2002;
     private static final int REQ_PICK_DRIVER_NATIVE = 2003;
@@ -51,6 +64,8 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     private static final String INI_HEADER =
         "# Dark Souls II: Scholar of the First Sin user settings.\n"
         + "# Remove a line to use the default.";
+    private static final String ENV_HEADER =
+        "# Optional ScholarRecomp runtime environment overrides (KEY = VALUE).";
 
     private static native void nativeOnPkgPicked(int fd);
     private static native void nativeOnDriverPicked(String name, String err);
@@ -59,20 +74,34 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                                                       int l2, int r2);
     private static native void nativeSetDrawerOpen(boolean open);
     private static native void nativeReloadSettings();
+    private static native void nativeSetGamePaused(boolean paused);
+    private static native void nativeSetVibrationEnabled(boolean enabled);
+    private static native void nativeSetPadRemap(String remapSpec);
+    private static native String nativeGetTrophiesJson(String app0Dir, String userDir);
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private IniFile iniFile;
+    private IniFile envFile;
     private VulkanDriverStore driverStore;
     private TouchControllerOverlay touchOverlay;
     private NativeDrawerLayout drawer;
+    private TextView pausedChip;
+
+    private NativeDrawerLayout.Row rowPause;
     private NativeDrawerLayout.Row rowVOnline;
     private NativeDrawerLayout.Row rowGameSettings;
+    private NativeDrawerLayout.Row rowSetup;
     private NativeDrawerLayout.Row rowGraphics;
     private NativeDrawerLayout.Row rowDriver;
     private NativeDrawerLayout.Row rowTouchToggle;
     private NativeDrawerLayout.Row rowOpacity;
+    private NativeDrawerLayout.Row rowVibration;
+    private NativeDrawerLayout.Row rowRemap;
+
     private boolean opacityPreviewing;
     private boolean launcherMode;
+    private boolean gamePaused;
+    private String appVersion = "0.2.0";
     private OnBackInvokedCallback backCallback;
 
     private File resolveBaseDir() {
@@ -90,10 +119,18 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         return uiPrefs().getBoolean(PREF_TOUCH_ENABLED, true);
     }
 
+    private boolean isVibrationEnabled() {
+        return uiPrefs().getBoolean(PREF_VIBRATION, true);
+    }
+
     private boolean isGameReady(File ext) {
         return new File(ext, "boot.bin").isFile()
             && new File(ext, "game_aot.bin").isFile()
             && new File(ext, "app0").isDirectory();
+    }
+
+    private int dp(float n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
     }
 
     private void stageCustomVulkanDriver(File extDir) {
@@ -249,15 +286,23 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     }
 
     private void safeSetDrawerOpen(boolean open) {
-        try {
-            nativeSetDrawerOpen(open);
-        } catch (UnsatisfiedLinkError ignored) {}
+        try { nativeSetDrawerOpen(open); } catch (UnsatisfiedLinkError ignored) {}
     }
 
     private void safeReloadSettings() {
-        try {
-            nativeReloadSettings();
-        } catch (UnsatisfiedLinkError ignored) {}
+        try { nativeReloadSettings(); } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    private void safeSetGamePaused(boolean paused) {
+        try { nativeSetGamePaused(paused); } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    private void safeSetVibration(boolean enabled) {
+        try { nativeSetVibrationEnabled(enabled); } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    private void safeSetPadRemap(String spec) {
+        try { nativeSetPadRemap(spec); } catch (UnsatisfiedLinkError ignored) {}
     }
 
     private void applyImmersiveMode() {
@@ -312,7 +357,11 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     protected void onCreate(Bundle savedInstanceState) {
         File ext = resolveBaseDir();
         iniFile = new IniFile(new File(new File(ext, "user"), "ds2.ini"), INI_HEADER);
+        envFile = new IniFile(new File(ext, "env.txt"), ENV_HEADER);
         driverStore = new VulkanDriverStore(ext, getFilesDir());
+        try {
+            appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {}
         stageCustomVulkanDriver(ext);
         try {
             Intent intent = getIntent();
@@ -340,6 +389,11 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
+
+        // Apply persisted gamepad preferences once native library is loaded
+        safeSetVibration(isVibrationEnabled());
+        safeSetPadRemap(ButtonRemapDialog.loadSpec(uiPrefs()));
+
         installNativeUiOverlay();
         registerBackHandler();
         applyImmersiveMode();
@@ -355,18 +409,32 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         overlayRoot.addView(touchOverlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        String version = "";
-        try {
-            version = " v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {}
+        // Top floating "Paused · tap to play" chip
+        pausedChip = new TextView(this);
+        pausedChip.setText("Paused \u00b7 tap to play");
+        pausedChip.setTextSize(13);
+        pausedChip.setTextColor(NativeDrawerLayout.TEXT);
+        pausedChip.setPadding(dp(14), dp(7), dp(14), dp(7));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setColor(0xcc121318);
+        chipBg.setCornerRadius(dp(16));
+        chipBg.setStroke(dp(1), 0x99c6ad76);
+        pausedChip.setBackground(chipBg);
+        pausedChip.setVisibility(View.GONE);
+        pausedChip.setOnClickListener(v -> togglePause());
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        chipLp.topMargin = dp(16);
+        overlayRoot.addView(pausedChip, chipLp);
 
         drawer = new NativeDrawerLayout(
             this,
             overlayRoot,
             "ScholarRecomp",
             "Back or \u25cb to return",
-            "ScholarRecomp" + version,
-            "github.com/ps4-recomps/ScholarRecomp\nGPL-2.0-or-later"
+            "ScholarRecomp v" + appVersion,
+            "github.com/" + GITHUB_REPO + "\nGPL-2.0-or-later"
         );
         drawer.setListener(new NativeDrawerLayout.Listener() {
             @Override
@@ -387,25 +455,30 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
 
         drawer.addSection("Game");
         drawer.addItem("\u25b6", "Back to game", null, () -> drawer.close());
-        rowVOnline = drawer.addItem("\u2694", "Virtual Online (127.0.0.1)", "", () -> {
-            drawer.close();
-            showVirtualOnlineDialog();
-        });
+        rowPause = drawer.addItem("\u2016", "Pause game", "", () -> togglePause());
         rowGameSettings = drawer.addItem("\u2699", "Game settings", "", () -> {
             drawer.close();
             showGameSettingsDialog();
         });
-        drawer.addItem("\u2692", "Open Setup / Launcher", "Install PKG or rebuild AOT", () -> {
+        rowVOnline = drawer.addItem("\u2694", "Virtual Online (127.0.0.1)", "", () -> {
+            drawer.close();
+            showVirtualOnlineDialog();
+        });
+        drawer.addItem("\u2605", "Trophies", "View unlocked PS4 trophies", () -> {
+            drawer.close();
+            showTrophiesDialog();
+        });
+        rowSetup = drawer.addItem("\u2692", "Setup / Native CPU", "", () -> {
             drawer.close();
             promptRestart("Open Setup / Launcher?",
-                "The game will restart into the PKG / AOT setup screen.", true);
+                "Restart into the PKG installer and AOT builder screen?", true);
         });
         drawer.addItem("\u21bb", "Restart game", "Unsaved progress is lost", () -> {
             promptRestart("Restart Dark Souls II?", "Any unsaved progress will be lost.", false);
         });
 
         drawer.addSection("Graphics");
-        rowGraphics = drawer.addItem("\u2728", "Graphics settings", "", () -> {
+        rowGraphics = drawer.addItem("\u25c8", "Graphics settings", "", () -> {
             drawer.close();
             showGraphicsDialog();
         });
@@ -415,7 +488,7 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         });
 
         drawer.addSection("Controls");
-        rowTouchToggle = drawer.addItem("\u2328", "On-screen controller", "", () -> {
+        rowTouchToggle = drawer.addItem("\u25ce", "On-screen controller", "", () -> {
             boolean next = !isTouchEnabled();
             uiPrefs().edit().putBoolean(PREF_TOUCH_ENABLED, next).apply();
             if (next) launcherMode = false;
@@ -440,11 +513,28 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                 applyImmersiveMode();
             }).show();
         });
+        rowVibration = drawer.addItem("\u224b", "Vibration", "", () -> {
+            boolean next = !isVibrationEnabled();
+            uiPrefs().edit().putBoolean(PREF_VIBRATION, next).apply();
+            safeSetVibration(next);
+            refreshDrawerDetails();
+        });
+        rowRemap = drawer.addItem("\u21c4", "Remap gamepad buttons", "", () -> {
+            drawer.close();
+            new ButtonRemapDialog(this, PREFS_NAME, spec -> {
+                safeSetPadRemap(spec);
+                refreshDrawerDetails();
+            }, this::applyImmersiveMode).show();
+        });
 
         drawer.addSection("Storage");
         drawer.addItem("\u2913", "Back up saves", "Copy to Download folder", () -> {
             drawer.close();
             backupSaves();
+        });
+        drawer.addItem("\u2912", "Restore saves", "From a Download backup folder", () -> {
+            drawer.close();
+            restoreSavesDialog();
         });
         drawer.addItem("\u2715", "Quit game", null, () -> {
             new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -452,12 +542,37 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                 .setMessage("Any unsaved progress will be lost.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Quit", (d, w) -> {
+                    safeSetGamePaused(false);
                     finishAffinity();
                     android.os.Process.killProcess(android.os.Process.myPid());
                 })
                 .show();
         });
 
+        drawer.addSection("App");
+        drawer.addItem("\u21bb", "Check for updates", "Version " + appVersion, () -> {
+            drawer.close();
+            AppUpdateDialog.check(this, GITHUB_REPO, appVersion, this::applyImmersiveMode);
+        });
+        drawer.addItem("\u2691", "Report a problem", "Zip logs & settings to Downloads", () -> {
+            drawer.close();
+            exportProblemReport();
+        });
+        drawer.addItem("\u2699", "Debug options", "Performance & diagnostic switches", () -> {
+            drawer.close();
+            showDebugOptionsDialog();
+        });
+
+        refreshDrawerDetails();
+        applyOverlayVisibility();
+    }
+
+    private void togglePause() {
+        gamePaused = !gamePaused;
+        safeSetGamePaused(gamePaused);
+        if (gamePaused && drawer != null && drawer.isOpen()) {
+            drawer.close();
+        }
         refreshDrawerDetails();
         applyOverlayVisibility();
     }
@@ -498,16 +613,25 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     }
 
     private void applyOverlayVisibility() {
-        if (touchOverlay == null) return;
         boolean drawerOpen = drawer != null && drawer.isOpen();
-        boolean show = opacityPreviewing || touchOverlay.isEditing()
-            || (!drawerOpen && !launcherMode && isTouchEnabled());
-        touchOverlay.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        if (touchOverlay != null) {
+            boolean show = opacityPreviewing || touchOverlay.isEditing()
+                || (!drawerOpen && !launcherMode && !gamePaused && isTouchEnabled());
+            touchOverlay.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (pausedChip != null) {
+            pausedChip.setVisibility(gamePaused && !drawerOpen ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void refreshDrawerDetails() {
         if (iniFile == null) return;
         Map<String, String> cfg = iniFile.readAll();
+
+        if (rowPause != null) {
+            rowPause.setTitle(gamePaused ? "Resume game" : "Pause game");
+            rowPause.setDetail(gamePaused ? "Paused (GPU & audio halted)" : "Running");
+        }
 
         boolean vo = parseBool(cfg.get("virtual_online"), true);
         String inv = cfg.getOrDefault("virtual_invaders_percent", "0");
@@ -515,13 +639,20 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
 
         String prompts = cfg.getOrDefault("button_prompts", "ps4");
         String lang = cfg.getOrDefault("text_language", "english");
-        rowGameSettings.setDetail(prompts.toUpperCase(java.util.Locale.ROOT) + " prompts \u00b7 " + lang);
+        rowGameSettings.setDetail(prompts.toUpperCase(Locale.ROOT) + " prompts \u00b7 " + lang);
+
+        File aot = new File(resolveBaseDir(), "game_aot.bin");
+        if (aot.isFile() && aot.length() > 0) {
+            rowSetup.setDetail(String.format(Locale.ROOT, "Ready \u00b7 %.1f MB AOT", aot.length() / 1048576.0));
+        } else {
+            rowSetup.setDetail("Setup / rebuild required");
+        }
 
         String cap = cfg.getOrDefault("frame_rate_cap", "0");
         String capLabel = "0".equals(cap) ? "60 FPS" : (cap + " FPS");
         String up = cfg.getOrDefault("upscaler", "off");
         String scene = cfg.getOrDefault("scene_resolution", "1080p");
-        rowGraphics.setDetail(scene + " \u00b7 " + up.toUpperCase(java.util.Locale.ROOT) + " \u00b7 " + capLabel);
+        rowGraphics.setDetail(scene + " \u00b7 " + up.toUpperCase(Locale.ROOT) + " \u00b7 " + capLabel);
 
         String drv = driverStore != null ? driverStore.getActiveDriverName() : null;
         rowDriver.setDetail(drv != null ? drv : "Phone's stock Vulkan driver");
@@ -530,11 +661,17 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         if (touchOverlay != null) {
             rowOpacity.setDetail(touchOverlay.getOpacityPercent() + " %");
         }
+        if (rowVibration != null) {
+            rowVibration.setDetail(isVibrationEnabled() ? "On" : "Off");
+        }
+        if (rowRemap != null) {
+            rowRemap.setDetail(ButtonRemapDialog.summary(uiPrefs()));
+        }
     }
 
     private static boolean parseBool(String v, boolean fallback) {
         if (v == null) return fallback;
-        String low = v.trim().toLowerCase(java.util.Locale.ROOT);
+        String low = v.trim().toLowerCase(Locale.ROOT);
         if ("1".equals(low) || "true".equals(low) || "on".equals(low) || "yes".equals(low)) return true;
         if ("0".equals(low) || "false".equals(low) || "off".equals(low) || "no".equals(low)) return false;
         return fallback;
@@ -553,6 +690,22 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
             promptRestart("Restart required",
                 "Some settings take effect after restarting Dark Souls II. Restart now?", false);
         }
+    }
+
+    private void showTrophiesDialog() {
+        File base = resolveBaseDir();
+        final String app0 = new File(base, "app0").getAbsolutePath();
+        final String user = new File(base, "user").getAbsolutePath();
+        new Thread(() -> {
+            String json;
+            try {
+                json = nativeGetTrophiesJson(app0, user);
+            } catch (Throwable t) {
+                json = "{\"state\":\"nolist\",\"note\":\"Trophy subsystem unavailable.\"}";
+            }
+            final String payload = json;
+            mainHandler.post(() -> TrophiesDialog.show(this, payload, this::applyImmersiveMode));
+        }, "Trophies-load").start();
     }
 
     private void showVirtualOnlineDialog() {
@@ -593,6 +746,11 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                 new String[]{"0", "1", "2"},
                 new String[]{"Off", "Way of Blue only", "Always"},
                 cfg.getOrDefault("virtual_blue_sentinels", "0"), false)
+            .addChoice("virtual_blue_sentinels_percent", "Blue Sentinels chance",
+                "Probability a protector arrives on invasion",
+                new String[]{"25", "50", "75", "100"},
+                new String[]{"25%", "50%", "75%", "100%"},
+                cfg.getOrDefault("virtual_blue_sentinels_percent", "100"), false)
             .addChoice("virtual_duel_signs", "Red duel signs",
                 "Red Soapstone / Dragon Eye signs",
                 new String[]{"0", "1", "2", "3"},
@@ -607,6 +765,7 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     private void showGraphicsDialog() {
         Map<String, String> cfg = iniFile.readAll();
         new SettingsDialogBuilder(this, "Graphics settings")
+            .addSection("Performance & Upscaling")
             .addChoice("frame_rate_cap", "Frame rate cap",
                 "Live vblank cap + display refresh sync",
                 new String[]{"0", "30", "40", "120"},
@@ -632,13 +791,33 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                 parseBool(cfg.get("smaa"), false), false)
             .addToggle("vsync", "VSync", "Synchronize presentation with display",
                 parseBool(cfg.get("vsync"), true), false)
-            .addToggle("show_fps", "FPS counter", "Show on-screen frame rate overlay (live)",
-                parseBool(cfg.get("show_fps"), false), false)
+            .addSection("Output & Quality (Restart)")
+            .addChoice("render_resolution", "Render resolution",
+                "Base framebuffer target (restart)",
+                new String[]{"native", "480p", "720p", "1440p", "1800p", "4K"},
+                new String[]{"Native (1080p)", "480p", "720p", "1440p", "1800p", "4K"},
+                cfg.getOrDefault("render_resolution", "native"), true)
+            .addChoice("aspect_ratio", "Aspect ratio",
+                "Frame aspect ratio (restart)",
+                new String[]{"16:9", "16:10", "21:9", "32:9", "4:3", "5:4"},
+                new String[]{"16:9 Original", "16:10", "21:9 Ultrawide", "32:9 Super Ultrawide", "4:3", "5:4"},
+                cfg.getOrDefault("aspect_ratio", "16:9"), true)
             .addChoice("anisotropy", "Anisotropic filtering",
                 "Texture clarity at oblique angles (restart)",
                 new String[]{"0", "2", "4", "8", "16"},
                 new String[]{"Game default", "2x", "4x", "8x", "16x"},
                 cfg.getOrDefault("anisotropy", "0"), true)
+            .addSection("Performance HUD")
+            .addToggle("show_fps", "FPS counter", "Show on-screen frame rate overlay (live)",
+                parseBool(cfg.get("show_fps"), false), false)
+            .addChoice("overlay_corner", "FPS counter corner", null,
+                new String[]{"0", "1", "2", "3"},
+                new String[]{"Top left", "Top right", "Bottom left", "Bottom right"},
+                cfg.getOrDefault("overlay_corner", "1"), false)
+            .addChoice("overlay_scale", "FPS counter size", null,
+                new String[]{"75", "100", "125", "150", "200"},
+                new String[]{"75%", "100% (default)", "125%", "150%", "200%"},
+                cfg.getOrDefault("overlay_scale", "100"), false)
             .show(this::applySettingsChanges, this::applyImmersiveMode);
     }
 
@@ -661,6 +840,36 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
                 "Off boots directly into the game (recommended on Android)",
                 parseBool(cfg.get("show_launcher"), false), false)
             .show(this::applySettingsChanges, this::applyImmersiveMode);
+    }
+
+    private void showDebugOptionsDialog() {
+        Map<String, String> env = envFile.readAll();
+        new SettingsDialogBuilder(this, "Debug options")
+            .addNote("Advanced runtime switches stored in env.txt. All changes apply on restart.")
+            .addToggle("DCP_HOT_PAGES", "Hot-page write-trap cache",
+                "Cuts CPU write faults ~4x during gameplay (default On)",
+                parseBool(env.get("DCP_HOT_PAGES"), true), true)
+            .addToggle("DCP_RO_MERGE", "Read-only barrier merging",
+                "Merges redundant Vulkan image read barriers (default On)",
+                parseBool(env.get("DCP_RO_MERGE"), true), true)
+            .addToggle("DCP_READBACKS_RELAXED", "Relaxed GPU readbacks (experimental)",
+                "Faster in some zones, but may glitch FaceGen character faces (default Off)",
+                parseBool(env.get("DCP_READBACKS_RELAXED"), false), true)
+            .addChoice("DCP_STAGING_KEEP_OTHER_MB", "Staging buffer keep cap",
+                "Limits resident Vulkan staging memory on mobile GPUs",
+                new String[]{"16", "32", "64", "128"},
+                new String[]{"16 MB (tight)", "32 MB (default)", "64 MB", "128 MB"},
+                env.getOrDefault("DCP_STAGING_KEEP_OTHER_MB", "32"), true)
+            .addToggle("DCP_LOG_STATS", "Frame statistics in log",
+                "Writes per-second FPS & GPU timings to logs/ds2port_*.log",
+                parseBool(env.get("DCP_LOG_STATS"), false), true)
+            .show((changes, restart) -> {
+                envFile.writeUpdates(changes);
+                if (restart) {
+                    promptRestart("Restart required",
+                        "Debug options were saved to env.txt. Restart now to apply?", false);
+                }
+            }, this::applyImmersiveMode);
     }
 
     private void showDriverMenu() {
@@ -707,6 +916,77 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         }, "Save-backup").start();
     }
 
+    private void restoreSavesDialog() {
+        File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        List<File> backups = new ArrayList<>();
+        File[] children = downloads != null ? downloads.listFiles() : null;
+        if (children != null) {
+            Arrays.sort(children, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (File f : children) {
+                if (f.isDirectory() && f.getName().startsWith("ScholarRecomp-saves-")
+                        && (SaveArchiveHelper.looksLikeSavedata(f)
+                            || SaveArchiveHelper.looksLikeSavedata(new File(f, "savedata")))) {
+                    backups.add(f);
+                }
+            }
+        }
+        if (backups.isEmpty()) {
+            showMessage("No backups found",
+                "No ScholarRecomp-saves-* folders were found in Downloads.\nUse \"Back up saves\" first.");
+            return;
+        }
+        String[] names = new String[backups.size()];
+        for (int i = 0; i < backups.size(); i++) names[i] = backups.get(i).getName();
+
+        AlertDialog picker = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Restore saves from Downloads")
+            .setItems(names, (d, which) -> {
+                File chosen = backups.get(which);
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Replace current saves?")
+                    .setMessage("Restore " + chosen.getName() + " and restart Dark Souls II?\nCurrent saves will be replaced.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Restore", (d2, w2) -> {
+                        File savedata = new File(new File(resolveBaseDir(), "user"), "savedata");
+                        new Thread(() -> {
+                            try {
+                                SaveArchiveHelper.restoreAtomically(savedata, chosen);
+                                mainHandler.post(() -> restartApp(false));
+                            } catch (Exception ex) {
+                                mainHandler.post(() -> showMessage("Restore failed",
+                                    ex.getMessage() != null ? ex.getMessage() : ex.toString()));
+                            }
+                        }, "Save-restore").start();
+                    })
+                    .show();
+            })
+            .setNegativeButton("Cancel", null)
+            .create();
+        SettingsDialogBuilder.attachPadKeys(picker);
+        picker.setOnDismissListener(d -> applyImmersiveMode());
+        picker.show();
+    }
+
+    private void exportProblemReport() {
+        File base = resolveBaseDir();
+        File logsDir = new File(base, "logs");
+        File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        String activeDrv = driverStore != null ? driverStore.getActiveDriverName() : null;
+        new Thread(() -> {
+            try {
+                File zip = LogReportHelper.exportReportZip(
+                    logsDir, iniFile.getFile(), envFile.getFile(),
+                    downloads, "ScholarRecomp", appVersion, activeDrv);
+                mainHandler.post(() -> showMessage("Problem report saved",
+                    "Logs, settings, and device info were zipped to:\n" + zip.getAbsolutePath()
+                    + "\n\nAttach this zip when filing a GitHub issue."));
+            } catch (Exception e) {
+                mainHandler.post(() -> showMessage("Export failed",
+                    e.getMessage() != null ? e.getMessage() : e.toString()));
+            }
+        }, "Report-export").start();
+    }
+
     private void showMessage(String title, String message) {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(title)
@@ -731,6 +1011,7 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
     }
 
     private void restartApp(boolean forceLauncher) {
+        safeSetGamePaused(false);
         Intent i = new Intent(this, Ds2Activity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         if (forceLauncher) i.putExtra("force_launcher", true);
@@ -751,6 +1032,7 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
 
     @Override
     protected void onDestroy() {
+        safeSetGamePaused(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             try {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);

@@ -99,6 +99,12 @@ void runtime_pad_set_vibration_enabled(int enabled) {
 
 static void set_pad_remap_locked(const char *spec);
 
+void runtime_pad_set_pad_remap(const char *spec) {
+    pthread_mutex_lock(&lock);
+    set_pad_remap_locked(spec ? spec : "");
+    pthread_mutex_unlock(&lock);
+}
+
 void runtime_pad_set_touch_state(uint32_t buttons, int lx, int ly, int rx, int ry,
                                  int left_active, int right_active, int l2, int r2) {
     pthread_mutex_lock(&lock);
@@ -155,9 +161,7 @@ Java_org_ps4recomps_scholarrecomp_Ds2Activity_nativeSetPadRemap(
     JNIEnv *env, jobject thiz, jstring jspec) {
     (void)thiz;
     const char *spec = jspec ? (*env)->GetStringUTFChars(env, jspec, NULL) : NULL;
-    pthread_mutex_lock(&lock);
-    set_pad_remap_locked(spec ? spec : "");
-    pthread_mutex_unlock(&lock);
+    runtime_pad_set_pad_remap(spec ? spec : "");
     if (spec) (*env)->ReleaseStringUTFChars(env, jspec, spec);
 }
 #endif

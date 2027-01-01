@@ -105,6 +105,9 @@ jobs:
     container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
     timeout-minutes: 120
     steps:
+      - name: Install git for submodule checkout in Ubuntu 20.04 container
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive

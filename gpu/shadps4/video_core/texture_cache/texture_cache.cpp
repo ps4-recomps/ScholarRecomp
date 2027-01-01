@@ -1491,6 +1491,50 @@ void TextureCache::GarbageCollectImages() {
                 pressure_gc_memory = budget / 100 * 85;
                 critical_gc_memory = budget / 100 * 95;
             }
+#ifdef __ANDROID__
+            // Adaptive Android mobile GC: inspect /proc/meminfo every 2s so low MemAvailable
+            // reclaims old textures smoothly while Android ZRAM background swap never thrashes
+            // live scene textures.
+            static auto last_meminfo = std::chrono::steady_clock::now() - std::chrono::seconds(5);
+            static u64 cached_avail_bytes = 0;
+            static double cached_swap_pct = 0.0;
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last_meminfo >= std::chrono::seconds(2)) {
+                last_meminfo = now;
+                if (std::FILE* f = std::fopen("/proc/meminfo", "r")) {
+                    u64 avail_kb = 0, swap_total_kb = 0, swap_free_kb = 0;
+                    char line[128];
+                    while (std::fgets(line, sizeof(line), f)) {
+                        unsigned long long v = 0;
+                        if (std::sscanf(line, "MemAvailable: %llu kB", &v) == 1) avail_kb = v;
+                        else if (std::sscanf(line, "SwapTotal: %llu kB", &v) == 1) swap_total_kb = v;
+                        else if (std::sscanf(line, "SwapFree: %llu kB", &v) == 1) swap_free_kb = v;
+                    }
+                    std::fclose(f);
+                    cached_avail_bytes = avail_kb * 1024ULL;
+                    cached_swap_pct = swap_total_kb
+                        ? double(swap_total_kb - std::min(swap_free_kb, swap_total_kb)) / double(swap_total_kb) * 100.0
+                        : 0.0;
+                }
+            }
+            if (cached_avail_bytes != 0) {
+                const bool mem_critical = cached_avail_bytes < (512ULL << 20) || cached_swap_pct > 85.0;
+                const bool mem_tight = mem_critical || cached_avail_bytes < (1024ULL << 20) ||
+                                       (cached_swap_pct > 50.0 && cached_avail_bytes < (1536ULL << 20));
+                if (mem_tight && total_used_memory > 0) {
+                    const u64 headroom = mem_critical ? (256ULL << 20) : (512ULL << 20);
+                    const u64 adaptive_trigger = total_used_memory > headroom ? total_used_memory - headroom : 0;
+                    trigger_gc_memory =
+                        std::min<u64>(trigger_gc_memory, std::max<u64>(adaptive_trigger, u64{256} << 20));
+                    pressure_gc_memory =
+                        std::min<u64>(pressure_gc_memory, trigger_gc_memory + (u64{128} << 20));
+                    if (mem_critical) {
+                        critical_gc_memory =
+                            std::min<u64>(critical_gc_memory, pressure_gc_memory + (u64{128} << 20));
+                    }
+                }
+            }
+#endif
         }
     }
     if (total_used_memory < trigger_gc_memory) {

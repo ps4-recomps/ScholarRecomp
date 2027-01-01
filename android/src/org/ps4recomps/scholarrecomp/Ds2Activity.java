@@ -846,8 +846,22 @@ public class Ds2Activity extends SDLActivity implements TouchPadSink {
         Map<String, String> env = envFile.readAll();
         new SettingsDialogBuilder(this, "Debug options")
             .addNote("Advanced runtime switches stored in env.txt. All changes apply on restart.")
+            .addChoice("DCP_CPU_PLACE", "Mobile CPU core placement",
+                "Pins DrawRec to prime core and game threads to middle cores (default On)",
+                new String[]{"on", "off", "fast_only"},
+                new String[]{"On (recommended)", "Off (OS default)", "Fast core only"},
+                env.getOrDefault("DCP_CPU_PLACE", "on"), true)
+            .addToggle("DCP_CULL_HIDDEN", "GPU occlusion culling",
+                "Measures ZPASS_DONE queries on GPU to skip hidden rooms/props (default On)",
+                parseBool(env.get("DCP_CULL_HIDDEN"), true), true)
+            .addToggle("DCP_FRAME_HANDOVER", "Non-blocking frame-end",
+                "Hands frame submission & GC to DrawRec so GpuComm starts next frame sooner (default On)",
+                parseBool(env.get("DCP_FRAME_HANDOVER"), true), true)
+            .addToggle("DCP_SPARSE_BDA_TABLE", "Sparse BDA page table",
+                "Lazily binds BDA page-table pages on integrated/mobile GPUs to save RAM (default On)",
+                parseBool(env.get("DCP_SPARSE_BDA_TABLE"), true), true)
             .addToggle("DCP_HOT_PAGES", "Hot-page write-trap cache",
-                "Cuts CPU write faults ~4x during gameplay (default On)",
+                "Cuts CPU write faults ~4x during gameplay (default On, 12 MiB cap)",
                 parseBool(env.get("DCP_HOT_PAGES"), true), true)
             .addToggle("DCP_RO_MERGE", "Read-only barrier merging",
                 "Merges redundant Vulkan image read barriers (default On)",

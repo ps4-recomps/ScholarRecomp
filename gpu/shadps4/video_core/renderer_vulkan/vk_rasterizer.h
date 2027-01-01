@@ -30,6 +30,7 @@ namespace Vulkan {
 
 class GraphicsPipeline;
 class Runtime;
+class VisibilityTests;
 
 class Rasterizer {
 public:
@@ -166,6 +167,10 @@ public:
     u64 Flush();
     void Finish();
     void OnSubmit();
+    void VisibilityEvent(VAddr address, u32 blocks);
+    bool HandsOverWork() const {
+        return UseDrawPipe();
+    }
 
     PipelineCache& GetPipelineCache() {
         return pipeline_cache;
@@ -542,6 +547,7 @@ private:
     /// Submissions (prepared draws) kept alive until stage B reaches the position.
     std::deque<std::pair<u64, std::shared_ptr<const void>>> pipe_keepalive;
     std::unique_ptr<DrawPipe> draw_pipe;
+    std::unique_ptr<VisibilityTests> visibility;
 };
 
 } // namespace Vulkan

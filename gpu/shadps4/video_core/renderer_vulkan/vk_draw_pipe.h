@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdlib>
+#include "dcp_place.h"
 #include "dcp_threads.h"
 
 #include <array>
@@ -231,6 +232,7 @@ private:
             busy_cycles.fetch_add(draw_pipe_detail::ReadCycles() - start, std::memory_order_relaxed);
             at += header->size;
             consumed.store(at, std::memory_order_seq_cst);
+            DcpPlace::Keep();
             if (draining.load(std::memory_order_seq_cst) &&
                 at == published.load(std::memory_order_seq_cst)) {
                 drained_seq.fetch_add(1, std::memory_order_seq_cst);

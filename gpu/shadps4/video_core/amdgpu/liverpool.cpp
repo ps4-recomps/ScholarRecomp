@@ -8,6 +8,7 @@
 #endif
 #include <time.h>
 #include "dcp_copy_pool.h"
+#include "dcp_place.h"
 #include "dcp_toggles.h"
 #include <cstdio>
 #include <boost/preprocessor/stringize.hpp>
@@ -29,6 +30,7 @@
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include "video_core/renderer_vulkan/vk_visibility.h"
 
 namespace AmdGpu {
 
@@ -174,6 +176,75 @@ void Liverpool::ProcessCommands() {
     }
 }
 
+static bool FrameHandover() {
+    static const bool on = [] {
+        const char* env = std::getenv("DCP_FRAME_HANDOVER");
+        const bool enabled = !env || env[0] != '0';
+        std::printf("GPU: frame-end handover %s (DCP_FRAME_HANDOVER)\n",
+                    enabled ? "enabled (non-blocking)" : "disabled");
+        return enabled;
+    }();
+    return on;
+}
+
+void Liverpool::SignalGpuIdle(u64 generation) {
+    std::scoped_lock lk{submit_mutex};
+    if (num_submits != 0 || submissions_total != generation) {
+        return;
+    }
+    work_retired = true;
+    idle_generation.store(generation, std::memory_order_release);
+    Platform::IrqC::Instance()->Signal(Platform::InterruptId::GpuIdle);
+}
+
+void Liverpool::HandOverEnd() {
+    struct End {
+        Liverpool* self;
+        u64 generation;
+        bool frame;
+        bool decoded;
+    } end{this, 0, submit_done.exchange(false), false};
+    {
+        std::scoped_lock lk{submit_mutex};
+        end.decoded = num_submits == 0;
+        end.generation = submissions_total;
+    }
+    if (end.frame) {
+        VideoCore::EndCapture();
+    }
+    if (!end.frame && !end.decoded) {
+        return;
+    }
+    DcpCopyPool::FlushBatch();
+    const bool handed = rasterizer->RunInOrder(
+        [](Vulkan::Rasterizer& r, const u8* data) {
+            End e;
+            std::memcpy(&e, data, sizeof(e));
+            if (e.frame) {
+                r.OnSubmit();
+                r.Flush();
+            } else {
+                r.ProcessDownloadImages();
+            }
+            if (e.decoded) {
+                r.SignalAfterHostCopies([e] { e.self->SignalGpuIdle(e.generation); });
+            }
+        },
+        &end, sizeof(end), DcpToggle::PipelinedTasks);
+    if (!handed) {
+        if (end.frame) {
+            rasterizer->OnSubmit();
+            rasterizer->Flush();
+        } else {
+            rasterizer->ProcessDownloadImages();
+        }
+        if (end.decoded) {
+            rasterizer->WaitDeferredSignals();
+            SignalGpuIdle(end.generation);
+        }
+    }
+}
+
 void Liverpool::Process(std::stop_token stoken) {
     Common::SetCurrentThreadName("shadPS4:GpuCommandProcessor");
 #ifndef _WIN32
@@ -259,6 +330,13 @@ void Liverpool::Process(std::stop_token stoken) {
             if (gfx_finished) {
                 FlushLabels(); // the guest may wait for this submission's labels now
             }
+            DcpPlace::Keep();
+        }
+
+        if (rasterizer && !DcpToggle::GpuTimeLabelsOn() && rasterizer->HandsOverWork() &&
+            FrameHandover()) {
+            HandOverEnd();
+            continue;
         }
 
         if (submit_done) {
@@ -309,6 +387,10 @@ void Liverpool::Process(std::stop_token stoken) {
             idle_generation.store(generation, std::memory_order_release);
             Platform::IrqC::Instance()->Signal(Platform::InterruptId::GpuIdle);
         }
+    }
+    if (rasterizer) {
+        rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonSubmissionEnd);
+        rasterizer->WaitDeferredSignals();
     }
 }
 
@@ -497,6 +579,18 @@ void WriteZpassDump(const ZpassDump& dump) {
     for (u32 i = 0; i < dump.pairs; ++i, results += 2) {
         *results = dump.value;
     }
+}
+
+struct ZpassVisibility {
+    VAddr address;
+    u32 pairs;
+};
+
+void RunZpassVisibility(Vulkan::Rasterizer& rasterizer, const u8* data) {
+    ZpassVisibility vis;
+    std::memcpy(&vis, data, sizeof(vis));
+    rasterizer.WaitHostCopies();
+    rasterizer.VisibilityEvent(vis.address, vis.pairs);
 }
 
 void RunZpassDump(Vulkan::Rasterizer& rasterizer, const u8* data) {
@@ -1315,20 +1409,27 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                     // registers: ApplyGraphicsRegisterPacket
                 } else if (event->event_index.Value() == EventIndex::ZpassDone) {
                     if (event->event_type.Value() == EventType::PixelPipeStatDump) {
-                        static constexpr u64 OcclusionCounterValidMask = 0x8000000000000000ULL;
-                        static constexpr u64 OcclusionCounterStep = 0x2FFFFFFULL;
-                        const ZpassDump dump{event->Address<u64>(),
-                                             pixel_counter | OcclusionCounterValidMask,
-                                             static_cast<u32>(num_counter_pairs)};
-                        pixel_counter += OcclusionCounterStep;
-                        if (rasterizer && !DcpToggle::Disabled(DcpToggle::ZpassInOrder)) {
-                            if (rasterizer->RunInOrder(&RunZpassDump, &dump, sizeof(dump),
-                                                       DcpToggle::PipelinedMemoryWrites)) {
-                                rasterizer->NotePendingGpuWrite(dump.address,
-                                                                u64{dump.pairs} * 2 * sizeof(u64));
-                            }
+                        if (rasterizer && Vulkan::VisibilityTests::Wanted()) {
+                            const ZpassVisibility vis{event->Address<VAddr>(),
+                                                      static_cast<u32>(num_counter_pairs)};
+                            rasterizer->RunInOrder(&RunZpassVisibility, &vis, sizeof(vis),
+                                                   DcpToggle::PipelinedMemoryWrites);
                         } else {
-                            WriteZpassDump(dump);
+                            static constexpr u64 OcclusionCounterValidMask = 0x8000000000000000ULL;
+                            static constexpr u64 OcclusionCounterStep = 0x2FFFFFFULL;
+                            const ZpassDump dump{event->Address<u64>(),
+                                                 pixel_counter | OcclusionCounterValidMask,
+                                                 static_cast<u32>(num_counter_pairs)};
+                            pixel_counter += OcclusionCounterStep;
+                            if (rasterizer && !DcpToggle::Disabled(DcpToggle::ZpassInOrder)) {
+                                if (rasterizer->RunInOrder(&RunZpassDump, &dump, sizeof(dump),
+                                                           DcpToggle::PipelinedMemoryWrites)) {
+                                    rasterizer->NotePendingGpuWrite(dump.address,
+                                                                    u64{dump.pairs} * 2 * sizeof(u64));
+                                }
+                            } else {
+                                WriteZpassDump(dump);
+                            }
                         }
                     }
                 }

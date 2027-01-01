@@ -89,6 +89,8 @@ struct Liverpool {
     /// Submits the command buffer when a label waits for it: else the label is written only
     /// at the next submission, which may be a frame later.
     void FlushLabels();
+    void HandOverEnd();
+    void SignalGpuIdle(u64 generation);
     void NotePendingFences(const auto& event, bool pipelined);
     bool PendingFenceValue(VAddr address, u32& value);
     void NotePendingWrite(const struct PM4CmdWriteData& write_data, u32 num_bytes);

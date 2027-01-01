@@ -282,12 +282,17 @@ private:
         return gap;
     }
     static s64 HotCapPages() {
+#ifdef __ANDROID__
+        constexpr u64 default_mb = 12;
+#else
+        constexpr u64 default_mb = 16;
+#endif
         static const s64 cap =
-            static_cast<s64>(std::min<u64>(EnvValue("DCP_HOT_PAGES_MB", 8), 1 << 20) * 256);
+            static_cast<s64>(std::min<u64>(EnvValue("DCP_HOT_PAGES_MB", default_mb), 1 << 20) * 256);
         return cap;
     }
     static std::chrono::seconds HotPeriod() {
-        static const std::chrono::seconds period(std::min<u64>(EnvValue("DCP_HOT_PERIOD_S", 10), 86400));
+        static const std::chrono::seconds period(std::min<u64>(EnvValue("DCP_HOT_PERIOD_S", 6), 86400));
         return period;
     }
     static constexpr size_t HotWindowPages() {

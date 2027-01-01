@@ -128,6 +128,7 @@ private:
     }
 
     const Buffer* GetArena(u64 first_block, u64 last_block);
+    void EnsureBdaTablePages(u64 offset, u64 size);
 
     void EnsureResident(const Buffer* arena, u64 first_block, u64 last_block);
 
@@ -167,6 +168,12 @@ private:
 
     std::unique_ptr<FaultManager> fault_manager;
     std::unique_ptr<Buffer> bda_pagetable_buffer;
+    bool sparse_bda_table = false;
+    u64 bda_table_page = 0;
+    u32 bda_table_type = 0;
+    u64 bda_table_pages = 0;
+    std::vector<u8> bda_table_bound;
+    std::vector<vk::UniqueDeviceMemory> bda_table_memory;
 
     std::array<const Buffer*, MAX_ARENA_PAGES> address_space{};
     u64 arena_page_bits{MAX_ARENA_PAGE_BITS};

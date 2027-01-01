@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include "video_core/renderer_vulkan/vk_visibility.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "dcp_settings.h"
 #include "dcp_threads.h"
@@ -74,6 +75,9 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     memory->SetRasterizer(this);
 
     GpuProfiler::Init(instance, scheduler);
+    if (VisibilityTests::Wanted()) {
+        visibility = std::make_unique<VisibilityTests>(instance, scheduler);
+    }
     if (DrawPipeWanted()) {
         constant_ring = std::make_unique<ConstantRing>(instance, scheduler);
         draw_pipe = std::make_unique<DrawPipe>(&RunDrawPacket, this);
@@ -1117,6 +1121,8 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     const u32 num_instances = regs.num_instances.NumInstances();
     const u32 first_vertex = vertex_offset;
     const u32 first_instance = instance_offset;
+    const auto vis_query =
+        (visibility && visibility->Testing()) ? visibility->Measure() : std::nullopt;
     scheduler.Record([=](vk::CommandBuffer cmdbuf) {
         const auto draw = [&] {
             if (is_indexed) {
@@ -1126,11 +1132,17 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                 cmdbuf.draw(num_indices, num_instances, first_vertex, first_instance);
             }
         };
+        if (vis_query) {
+            cmdbuf.beginQuery(vis_query->pool, vis_query->slot, {});
+        }
         cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->Handle());
         draw();
         if (square) [[unlikely]] {
             cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->SquarePassHandle());
             draw();
+        }
+        if (vis_query) {
+            cmdbuf.endQuery(vis_query->pool, vis_query->slot);
         }
     });
     if (FrameCapture::Active()) {
@@ -1244,6 +1256,9 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     const u64 args_offset = base;
     const vk::Buffer counts = count_address != 0 ? count_buffer->Handle() : vk::Buffer{};
     const u64 counts_offset = count_address != 0 ? count_offset : 0;
+    if (visibility && visibility->Testing()) {
+        visibility->Unmeasured();
+    }
     scheduler.Record([=](vk::CommandBuffer cmdbuf) {
         const vk::Pipeline handle = pipeline->Handle();
         for (const vk::Pipeline bound : {handle, square ? pipeline->SquarePassHandle() : vk::Pipeline{}}) {
@@ -1403,6 +1418,9 @@ void Rasterizer::Finish() {
 
 void Rasterizer::OnSubmit() {
     DrainDrawPipe();
+    if (visibility) {
+        visibility->OnFrameEnd();
+    }
     if (fault_process_pending) {
         fault_process_pending = false;
         buffer_cache.ProcessFaultBuffer();
@@ -1410,6 +1428,12 @@ void Rasterizer::OnSubmit() {
     texture_cache.ProcessDownloadImages();
     texture_cache.RunGarbageCollector();
     runtime.TickFrame();
+}
+
+void Rasterizer::VisibilityEvent(VAddr address, u32 blocks) {
+    if (visibility) {
+        visibility->Event(address, blocks);
+    }
 }
 
 const PreparedStage* Rasterizer::FindPreparedStage(const Shader::Info& stage) const {

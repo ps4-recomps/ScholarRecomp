@@ -98,9 +98,69 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         (blocks_per_arena_page * num_arena_pages) * sizeof(vk::DeviceAddress);
     fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift,
                                                    blocks_per_arena_page * num_arena_pages);
+
+    const char* sparse_env = std::getenv("DCP_SPARSE_BDA_TABLE");
+    const bool sparse_wanted =
+        sparse_env && sparse_env[0] ? sparse_env[0] != '0' : instance.IsIntegrated();
+    sparse_bda_table = sparse_wanted && instance.IsSparseResidencyNonResidentStrict();
     bda_pagetable_buffer = std::make_unique<Buffer>(
-        instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
-    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+        instance, 0, bda_pagetable_size,
+        sparse_bda_table ? MemoryType::Sparse : MemoryType::DeviceLocal, "BDA Page Table Buffer");
+    if (sparse_bda_table) {
+        const auto bda_reqs = device.getBufferMemoryRequirements(bda_pagetable_buffer->Handle());
+        bda_table_page = std::max<u64>(bda_reqs.alignment, 4_KB);
+        const auto mem_type = FindMemoryType(
+            instance.GetMemoryProperties(), vk::MemoryPropertyFlagBits::eDeviceLocal,
+            bda_reqs.memoryTypeBits);
+        if (mem_type.has_value()) {
+            bda_table_type = mem_type.value();
+            bda_table_bound.assign((bda_pagetable_size + bda_table_page - 1) / bda_table_page, 0);
+            std::printf("Buffer cache: sparse BDA page table (%llu MiB virtual, %llu KiB pages; "
+                        "DCP_SPARSE_BDA_TABLE=0 for dense)\n",
+                        static_cast<unsigned long long>(bda_pagetable_size >> 20),
+                        static_cast<unsigned long long>(bda_table_page >> 10));
+        } else {
+            sparse_bda_table = false;
+            bda_pagetable_buffer = std::make_unique<Buffer>(
+                instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
+            runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+        }
+    } else {
+        runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    }
+}
+
+void BufferCache::EnsureBdaTablePages(u64 offset, u64 size) {
+    if (!sparse_bda_table || size == 0) {
+        return;
+    }
+    const u64 last = (offset + size - 1) / bda_table_page;
+    for (u64 page = offset / bda_table_page; page <= last; ++page) {
+        if (page >= bda_table_bound.size() || bda_table_bound[page]) {
+            continue;
+        }
+        const u64 page_offset = page * bda_table_page;
+        const u64 page_size = std::min(bda_table_page, bda_pagetable_buffer->SizeBytes() - page_offset);
+        auto mem = Vulkan::Check(instance.GetDevice().allocateMemoryUnique({
+            .allocationSize = bda_table_page,
+            .memoryTypeIndex = bda_table_type,
+        }));
+        BindsForArena(bda_pagetable_buffer.get())->binds.emplace_back(vk::SparseMemoryBind{
+            .resourceOffset = page_offset,
+            .size = page_size,
+            .memory = *mem,
+            .memoryOffset = 0,
+        });
+        bda_table_memory.push_back(std::move(mem));
+        runtime.FillBuffer(bda_pagetable_buffer.get(), page_offset, page_size, 0u);
+        bda_table_bound[page] = 1;
+        ++bda_table_pages;
+        if ((bda_table_pages & (bda_table_pages - 1)) == 0) {
+            std::printf("Buffer cache: sparse BDA table bound %llu pages (%llu KiB)\n",
+                        static_cast<unsigned long long>(bda_table_pages),
+                        static_cast<unsigned long long>((bda_table_pages * bda_table_page) >> 10));
+        }
+    }
 }
 
 BufferCache::~BufferCache() = default;
@@ -417,6 +477,11 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
 
     staging.Flush();
+    if (sparse_bda_table) {
+        for (const auto& copy : copies) {
+            EnsureBdaTablePages(copy.dstOffset, copy.size);
+        }
+    }
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
 }
 

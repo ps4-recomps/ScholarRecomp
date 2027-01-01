@@ -330,6 +330,17 @@ public:
         return properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
     }
 
+    /// Returns whether unbound sparse buffer pages strictly read as 0.
+    bool IsSparseResidencyNonResidentStrict() const {
+        return features.sparseBinding && features.sparseResidencyBuffer &&
+               properties.sparseProperties.residencyNonResidentStrict != VK_FALSE;
+    }
+
+    /// Returns whether vkResetQueryPool (Vulkan 1.2 hostQueryReset) is supported.
+    bool IsHostQueryResetSupported() const {
+        return vk12_features.hostQueryReset != VK_FALSE;
+    }
+
     /// Returns the pipeline cache unique identifier
     const auto GetPipelineCacheUUID() const {
         return properties.pipelineCacheUUID;

@@ -77,7 +77,7 @@ jobs:
           apk="dist/DarkSouls2SotFS-${ver}-android-arm64.apk"
           mkdir -p dist
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
             trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
             export ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
           else

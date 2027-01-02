@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Frame pointers keep the loader's fault reports walkable.
 add_compile_options(-fno-omit-frame-pointer)
+if (APPLE)
+    # Xcode 16 / Apple Clang 17 gates std::jthread and std::stop_token behind -fexperimental-library.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
+endif()
 
 set(DCPGPU_IS_X86_64 FALSE)
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

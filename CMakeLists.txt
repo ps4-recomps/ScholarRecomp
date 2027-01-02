@@ -25,6 +25,11 @@ if (NOT CMAKE_BUILD_TYPE)
 endif()
 # Repository paths in __FILE__ and std::source_location stay out of the binary; debug info keeps them.
 add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=>")
+if (APPLE)
+    # Xcode 16 / Apple Clang 17 gates std::jthread and std::stop_token behind -fexperimental-library.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
+    add_link_options(-fexperimental-library)
+endif()
 if (NOT WIN32 AND NOT APPLE)
     # Non-PIE: the heap handed to the guest (thread handles, TLS) must stay below 1 TiB (loader.c).
     set(CMAKE_POSITION_INDEPENDENT_CODE OFF)

@@ -259,12 +259,13 @@ jobs:
           bash packaging/macos/package-app.sh --skip-build --version "${ver#v}"
           codesign --verify --deep --strict dist/ScholarRecomp.app
           dmg="dist/DarkSouls2SotFS-${ver}-macos-arm64.dmg"
-          rm -f "$dmg"
-          if diskutil image create from --help >/dev/null 2>&1; then
-            diskutil image create from --volumeName "ScholarRecomp" --format UDZO dist/ScholarRecomp.app "$dmg"
-          else
-            hdiutil create -volname "ScholarRecomp" -srcfolder dist/ScholarRecomp.app -ov -format UDZO "$dmg"
-          fi
+          dmg_stage="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$dmg" "$dmg_stage"
+          mkdir -p "$dmg_stage"
+          cp -a dist/ScholarRecomp.app "$dmg_stage/ScholarRecomp.app"
+          ln -s /Applications "$dmg_stage/Applications"
+          hdiutil create -volname "ScholarRecomp" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg"
+          rm -rf "$dmg_stage"
           (cd dist && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
           echo "DMG=$dmg" >> "$GITHUB_ENV"
 

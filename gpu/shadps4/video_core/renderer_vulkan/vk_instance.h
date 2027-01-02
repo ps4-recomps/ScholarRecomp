@@ -330,10 +330,20 @@ public:
         return properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
     }
 
+    /// Returns whether sparse buffer binding and sparse residency are supported.
+    bool IsSparseBindingSupported() const {
+        return features.sparseBinding && features.sparseResidencyBuffer;
+    }
+
     /// Returns whether unbound sparse buffer pages strictly read as 0.
     bool IsSparseResidencyNonResidentStrict() const {
         return features.sparseBinding && features.sparseResidencyBuffer &&
                properties.sparseProperties.residencyNonResidentStrict != VK_FALSE;
+    }
+
+    /// Returns whether VK_EXT_robustness2 nullDescriptor is supported.
+    bool IsNullDescriptorSupported() const {
+        return null_descriptor;
     }
 
     /// Returns whether vkResetQueryPool (Vulkan 1.2 hostQueryReset) is supported.
@@ -562,6 +572,7 @@ private:
     bool shader_atomic_float{};
     bool shader_atomic_float2{};
     bool workgroup_memory_explicit_layout{};
+    bool null_descriptor{};
     bool maintenance_5{};
     bool pipeline_binaries{};
     vk::PipelineBinaryKeyKHR pipeline_binary_global_key{};

@@ -85,17 +85,17 @@ PS4 GCN GPU descriptors encode **40-bit guest addresses (< 1 TiB)**, and the dir
 | **Windows x64** (Phase 0) | 4 KB (64 KB alloc) | 47-bit | Pagefile section + `VirtualAlloc2` / `MapViewOfFile3` | Vectored Exception Handler (`AddVectoredExceptionHandler`) |
 | **Linux x86-64 / Steam Deck** | 4 KB | 47-bit | `memfd_create` + `mmap(MAP_FIXED)` below 1 TiB | `SIGSEGV` (`sigaction`) |
 | **Android ARM64** (First-class) | 4 KB / 16 KB | **39-bit (512 GB)** on many kernels | `memfd_create` / `ashmem`; shrink `USER_MIN..USER_MAX` (e.g. `0x0800000000`–`0x4000000000`, 224 GB) to fit 39-bit VA safely | `SIGSEGV` (`sigaction`) |
-| **macOS Apple Silicon** (First-class) | **16 KB** (matches PS4 `PAGE=16384`!) | 47-bit | `mach_make_memory_entry_64` + `vm_remap` into reserved < 1 TiB range | `SIGSEGV` / Mach `EXC_BAD_ACCESS` |
+| **macOS Apple Silicon** (First-class) | **16 KB** (matches PS4 `PAGE=16384`!) | 47-bit | `mach_make_memory_entry_64` + `vm_remap` into `< 1 TiB` range (`0x8000000000`–`0xfc00000000`) via `orbis-common/pal` | `SIGSEGV` + `SIGBUS` (`sigaction`) with 16 KiB `PageManager` (`TRACKER_PAGE_BITS=14`) |
 | **iOS ARM64** (Follow-up) | **16 KB** | Restricted (~4–6 GB jetsam cap) | Reduced direct-memory pool (`DCP_DMEM_MB` tuned to DS2's actual peak ~2–3 GB) + `vm_remap` + aggressive texture GC | Mach exception handler / reduced write-tracking |
 
 ### Graphics (`gpu/` / `dcpgpu`)
 * **Vulkan 1.3 (Linux/Steam Deck/Windows):** Works out of the box via `dcpgpu`.
 * **Android ARM64:** Targets **Vulkan 1.3 via Mesa Turnip (Qualcomm Adreno)** as the primary first-class GPU path (same strategy proven by `ds3-recomp`). Shader pipeline caching and pre-warming recipes are prioritized to eliminate mobile stutter.
-* **macOS Apple Silicon & iOS:** Primary path is `dcpgpu` over **MoltenVK / KosmickKrisp** (requiring removal of any unused x86-only deps like `xbyak` in `gpu/CMakeLists.txt`). If MoltenVK hits Metal feature/performance bottlenecks on DS2's GCN shaders (e.g., tessellation, geometry shaders, or depth/stencil aliasing), evaluate adding a direct MSL backend or SPIRV-Cross/Metal pass for DS2's small 11.5 MB shader set.
+* **macOS Apple Silicon:** Runs `dcpgpu` natively on `arm64` over **MoltenVK 1.4.2** (`VK_KHR_portability_subset`, `SDL_Metal_CreateView`, `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=1`, `MVK_CONFIG_FAST_MATH_ENABLED=1`) with 64 MiB dense `DeviceLocal` buffer-cache arenas (`dense_arenas = !IsSparseBindingSupported()`), dummy null-buffer/1×1 null-image fallback when `nullDescriptor` is absent, 16 KiB `PageManager` tracking, and scissor-clamped attachment-less render passes (avoiding 32Kx32K Metal TBDR tile binning). *iOS* remains a future follow-up.
 
 ### Audio, Video & Input
 * **Audio:** `src/runtime_audio.c` (SDL3 audio) + `src/runtime_ajm.c` (LibAtrac9) are already portable C across Windows, Linux, macOS, Android, and iOS.
-* **Video (`libSceAvPlayer`)** decodes the H.264/AAC prologue through Android MediaCodec or FFmpeg on Linux and Steam Deck. Windows uses FFmpeg when available and falls back to the stub. VideoToolbox is planned for Apple platforms.
+* **Video (`libSceAvPlayer`)** decodes the H.264/AAC prologue through Android MediaCodec or FFmpeg on Linux, Steam Deck, and macOS Apple Silicon. Windows uses FFmpeg when available and falls back to the stub. VideoToolbox remains an optional future optimization for Apple platforms.
 * **Input & Android Shell:** SDL3 gamepad (`src/runtime_pad.c`) natively covers DualSense/Xbox/MFi/Steam Deck; on Android (`Ds2Activity.java`), the shared `third_party/orbis-common/android-ui/` (`org.ps4recomps.androidui`) shell layers a PlayStation `TouchControllerOverlay` (wired into `runtime_pad.c` via `nativeSetTouchPadState`) and a native sliding `NativeDrawerLayout` (live `ds2.ini` reload via `nativeReloadSettings`, Turnip downloader, save backup) directly over `SDLActivity`'s Vulkan surface.
 
 ## 5. Virtual Online and native encounters

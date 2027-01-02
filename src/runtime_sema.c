@@ -46,7 +46,7 @@ static void host_check(int e) {
 }
 /* Waits use this clock for their deadlines. winpthreads condition variables accept only
  * CLOCK_REALTIME (pthread_condattr_setclock(CLOCK_MONOTONIC) fails with EINVAL). */
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 #define WAIT_CLOCK CLOCK_REALTIME
 #else
 #define WAIT_CLOCK CLOCK_MONOTONIC
@@ -65,7 +65,9 @@ static ABI int32_t sem_create(uint32_t *out,const char *name,uint32_t attr,
     host_check(pthread_mutex_init(&s->lock, NULL));
     pthread_condattr_t cattr;
     host_check(pthread_condattr_init(&cattr));
+#if !defined(__APPLE__)
     host_check(pthread_condattr_setclock(&cattr, WAIT_CLOCK));
+#endif
     host_check(pthread_cond_init(&s->cond, &cattr));
     host_check(pthread_condattr_destroy(&cattr));
     pthread_mutex_lock(&create_lock);

@@ -24,6 +24,8 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <linux/falloc.h>
+#elif defined(__APPLE__)
+#include "orbis_pal/compat_macos.h"
 #endif
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
@@ -52,6 +54,12 @@ static uint64_t pool_size_bytes(void) {
 #define LOW_MIN  UINT64_C(0x0400000000)
 #define USER_MIN UINT64_C(0x0800000000)
 #define USER_MAX UINT64_C(0x4000000000)
+#elif defined(__APPLE__)
+/* Apple Silicon macOS reserves 4..~480 GiB for dyld shared cache / libmalloc / GPU carveouts;
+ * 512..1008 GiB (0x80_0000_0000..0xFC_0000_0000) is 496 GiB of contiguous free < 1 TiB (40-bit) VA. */
+#define LOW_MIN  UINT64_C(0x8000000000)
+#define USER_MIN UINT64_C(0x8800000000)
+#define USER_MAX UINT64_C(0xfc00000000)
 #else
 #define LOW_MIN  UINT64_C(0x0800000000)
 #define USER_MIN UINT64_C(0x1000000000)
@@ -129,7 +137,7 @@ static void read_lock(void) { if (!exclusive_depth && !read_depth++) table_rdloc
 static void read_unlock(void) { if (!exclusive_depth && !--read_depth) table_unlock(); }
 static Block blocks[LIMIT];
 static Vma *vmas; static size_t vma_count, vma_capacity;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 static int pool_fd=-1;
 #endif
 static unsigned char *backing_base; /* second view of the pool: host writes bypass guest/GPU page protection */
@@ -317,6 +325,45 @@ static int pool(void) {
     if (!section) { fprintf(stderr,"Runtime: cannot create %" PRIu64 " MiB of guest memory (error %lu); is the page file large enough?\n",bytes>>20,GetLastError()); return -1; }
     backing_base=MapViewOfFile3(section,GetCurrentProcess(),NULL,0,bytes,0,PAGE_READWRITE,NULL,0);
     return backing_base ? 0 : -1;
+}
+#elif defined(__APPLE__)
+static int pool(void) {
+    if (backing_base) return 0;
+    runtime_memory_reserve();
+    void *view = NULL;
+    if (orbis_mach_pool_create((size_t)(POOL_SIZE + FLEX_SPAN), &view) != 0) return -1;
+    backing_base = (unsigned char *)view;
+    return 0;
+}
+void runtime_memory_reserve(void) {}
+static int in_user_range(uintptr_t address, uint64_t size) {
+    return address >= USER_MIN && address < USER_MAX && size <= USER_MAX - address;
+}
+static int host_map(uintptr_t address, uint64_t size, int prot, int reserved, uint64_t phys) {
+    if (!in_user_range(address, size)) return -1;
+    int rc = !reserved
+        ? orbis_mach_pool_alias(backing_base, phys, (void *)address, (size_t)size, prot)
+        : orbis_mach_unalias_guard((void *)address, (size_t)size);
+    if (rc != 0) fprintf(stderr, "Runtime: Mach VM mapping of %p (+0x%" PRIx64 ") failed: %s\n",
+                         (void *)address, size, strerror(errno));
+    return rc;
+}
+static int host_unmap(uintptr_t address, uint64_t size) { return host_map(address, size, PROT_NONE, 1, 0); }
+static int host_protect(uintptr_t address, uint64_t size, int prot) {
+    if (!in_user_range(address, size)) return -1;
+    static uintptr_t apple_page = 0;
+    if (!apple_page) {
+        long ps = sysconf(_SC_PAGESIZE);
+        apple_page = ps > 4096 ? (uintptr_t)ps : 4096u;
+    }
+    uintptr_t pa = address & ~(apple_page - 1);
+    uintptr_t pb = (address + size + apple_page - 1) & ~(apple_page - 1);
+    if (pa < USER_MIN) pa = USER_MIN;
+    if (pb > USER_MAX) pb = USER_MAX;
+    return pb > pa ? mprotect((void *)pa, pb - pa, prot) : 0;
+}
+static void host_discard(uint64_t phys, uint64_t size) {
+    if (backing_base) madvise(backing_base + phys, (size_t)size, MADV_FREE);
 }
 #else
 /* Direct memory occupies [0,POOL_SIZE) of the memfd, flexible memory [POOL_SIZE,+FLEX_SPAN). */
@@ -1001,6 +1048,11 @@ void *runtime_low_map(size_t size, int prot) {
     }
     write_unlock();
     return p;
+#elif defined(__APPLE__)
+    void *p = orbis_mach_alloc_low(&low_next, LOW_MIN, USER_MIN, size, prot);
+    if (p && low_next + PAGE <= USER_MIN) low_next += PAGE; /* unmapped guard gap */
+    write_unlock();
+    return p;
 #else
     void *p=MAP_FAILED;
     while (low_next+size<=USER_MIN) {
@@ -1039,7 +1091,11 @@ void *runtime_stack_acquire(size_t size) {
 void runtime_stack_release(void *stack,size_t size) {
     size=align_up(size,PAGE);
     char *usable=(char *)stack+STACK_GUARD;
+#ifdef __APPLE__
+    madvise(usable,size-STACK_GUARD,MADV_FREE);
+#else
     madvise(usable,size-STACK_GUARD,MADV_DONTNEED);
+#endif
     IdleStack *idle=(IdleStack *)usable;
     idle->size=size;
     pthread_mutex_lock(&stacks_lock);

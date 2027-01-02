@@ -588,6 +588,33 @@ bool lift_core_insn(FuncLiftState& st,
         if (!em.load_operand("x17", "w17", insn, ops[1], va)) return false; // desired
         if (ops[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
             if (!em.compute_ea("x24", insn, ops[0], va)) return false;
+#ifdef __APPLE__
+            // Apple Silicon (ARMv8.4+ LSE): single-instruction CASAL avoids LL/SC livelocks
+            // across 128-byte reservation granules under multi-thread spinlock contention.
+            std::string done = st.next_local_label("cx_done");
+            if (bits == 64) { em.line("mov x16, x0"); em.line("casal x16, x17, [x24]"); em.line("cmp x0, x16"); }
+            else if (bits == 32) { em.line("mov w16, w0"); em.line("casal w16, w17, [x24]"); em.line("cmp w0, w16"); }
+            else if (bits == 16) {
+                em.line("mov w16, w0");
+                em.line("casalh w16, w17, [x24]");
+                em.line("lsl w20, w0, #16");
+                em.line("lsl w21, w16, #16");
+                em.line("cmp w20, w21");
+            } else {
+                em.line("mov w16, w0");
+                em.line("casalb w16, w17, [x24]");
+                em.line("lsl w20, w0, #24");
+                em.line("lsl w21, w16, #24");
+                em.line("cmp w20, w21");
+            }
+            em.fmt("b.eq %s", done.c_str());
+            if (bits == 64) em.line("mov x0, x16");
+            else if (bits == 32) em.line("mov w0, w16");
+            else em.fmt("bfi x0, x16, #0, #%d", bits);
+            em.label(done);
+            st.cf_mode = CfMode::SubBorrow;
+            return true;
+#else
             std::string loop = st.next_local_label("cx_lp");
             std::string fail = st.next_local_label("cx_fail");
             std::string done = st.next_local_label("cx_done");
@@ -621,6 +648,7 @@ bool lift_core_insn(FuncLiftState& st,
             em.label(done);
             st.cf_mode = CfMode::SubBorrow;
             return true;
+#endif
         }
         // Register-only cmpxchg (rare)
         em.read_gpr("x16", "w16", ops[0].reg.value);
@@ -651,6 +679,25 @@ bool lift_core_insn(FuncLiftState& st,
         em.read_gpr("x17", "w17", ops[1].reg.value);
         if (ops[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
             if (!em.compute_ea("x24", insn, ops[0], va)) return false;
+#ifdef __APPLE__
+            if (bits == 64) em.line("ldaddal x17, x16, [x24]");
+            else if (bits == 32) em.line("ldaddal w17, w16, [x24]");
+            else if (bits == 16) em.line("ldaddalh w17, w16, [x24]");
+            else em.line("ldaddalb w17, w16, [x24]");
+            if (bits == 64) em.line("adds x20, x16, x17");
+            else if (bits == 32) em.line("adds w20, w16, w17");
+            else {
+                int sh = (bits == 8) ? 24 : 16;
+                em.fmt("lsl w21, w16, #%d", sh);
+                em.fmt("lsl w22, w17, #%d", sh);
+                em.line("adds w21, w21, w22");
+                em.fmt("lsr w20, w21, #%d", sh);
+            }
+            em.write_gpr(ops[1].reg.value, "x16", "w16");
+            st.cf_mode = CfMode::Direct;
+            emit_update_pf(st, "w20");
+            return true;
+#else
             std::string loop = st.next_local_label("xadd_lp");
             em.label(loop);
             if (bits == 64) em.line("ldaxr x16, [x24]");
@@ -675,6 +722,7 @@ bool lift_core_insn(FuncLiftState& st,
             st.cf_mode = CfMode::Direct;
             emit_update_pf(st, "w20");
             return true;
+#endif
         }
         em.read_gpr("x16", "w16", ops[0].reg.value);
         em.line("mov x21, x16");
@@ -691,6 +739,14 @@ bool lift_core_insn(FuncLiftState& st,
             const auto& reg_op = (ops[0].type == ZYDIS_OPERAND_TYPE_MEMORY) ? ops[1] : ops[0];
             em.read_gpr("x17", "w17", reg_op.reg.value);
             if (!em.compute_ea("x24", insn, mem_op, va)) return false;
+#ifdef __APPLE__
+            // Single-instruction LSE SWPAL: eliminates 128-byte cache-line LL/SC livelocks
+            // on DS2's spinlocks (e.g. MtTaskWorkerThread vs main).
+            if (bits == 64) em.line("swpal x17, x16, [x24]");
+            else if (bits == 32) em.line("swpal w17, w16, [x24]");
+            else if (bits == 16) em.line("swpalh w17, w16, [x24]");
+            else em.line("swpalb w17, w16, [x24]");
+#else
             std::string loop = st.next_local_label("xchg_lp");
             em.label(loop);
             if (bits == 64) { em.line("ldaxr x16, [x24]"); em.line("stlxr w19, x17, [x24]"); }
@@ -698,6 +754,7 @@ bool lift_core_insn(FuncLiftState& st,
             else if (bits == 16) { em.line("ldaxrh w16, [x24]"); em.line("stlxrh w19, w17, [x24]"); }
             else { em.line("ldaxrb w16, [x24]"); em.line("stlxrb w19, w17, [x24]"); }
             em.fmt("cbnz w19, %s", loop.c_str());
+#endif
             em.write_gpr(reg_op.reg.value, "x16", "w16");
             return true;
         }

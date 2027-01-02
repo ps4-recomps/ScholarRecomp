@@ -247,11 +247,11 @@ void Liverpool::HandOverEnd() {
 
 void Liverpool::Process(std::stop_token stoken) {
     Common::SetCurrentThreadName("shadPS4:GpuCommandProcessor");
-#ifndef _WIN32
+#ifdef __linux__
     if (clockid_t clock; pthread_getcpuclockid(pthread_self(), &clock) == 0) {
         DcpStats::gpu_thread_clock.store(static_cast<int>(clock));
     }
-#else
+#elif defined(_WIN32)
     DcpStats::gpu_thread_id.store(GetCurrentThreadId());
 #endif
     gpu_id = std::this_thread::get_id();
@@ -1651,7 +1651,7 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
     }
     if (seq != NoSeq && DcpStats::enabled) {
         DcpStats::submissions.fetch_add(1, std::memory_order_relaxed);
-#ifndef _WIN32 // dcp: per-thread rusage statistics are Linux-only
+#ifdef __linux__ // dcp: per-thread rusage statistics are Linux-only
         if (rusage usage{}; getrusage(RUSAGE_THREAD, &usage) == 0) {
             DcpStats::gpu_user_us.store(u64(usage.ru_utime.tv_sec) * 1000000 + usage.ru_utime.tv_usec,
                                        std::memory_order_relaxed);

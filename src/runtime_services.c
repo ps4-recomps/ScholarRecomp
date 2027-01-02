@@ -209,6 +209,8 @@ static ABI int32_t random_number(void *buffer,size_t size) {
     if (!buffer || size>64) return RANDOM_INVALID;
 #ifdef _WIN32
     if (BCryptGenRandom(NULL,buffer,(ULONG)size,BCRYPT_USE_SYSTEM_PREFERRED_RNG)) return RANDOM_INVALID;
+#elif defined(__APPLE__)
+    arc4random_buf(buffer,size);
 #else
     if (getentropy(buffer,size)) return RANDOM_INVALID;
 #endif

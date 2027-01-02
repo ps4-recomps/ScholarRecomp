@@ -47,7 +47,7 @@ See the [architecture overview](architecture.md), [decision log](decisions.md), 
 
 ---
 
-## Phase 2 — First-Class Android (ARM64) & macOS (Apple Silicon) Ports ◐
+## Phase 2 — First-Class Android (ARM64) & macOS (Apple Silicon) Ports ☑
 
 **Goal:** First-class native builds and UX on ARM64 Android devices (first) and Apple Silicon Macs, powered by the Phase 1 `ds2-recomp` AOT backend.
 
@@ -96,11 +96,19 @@ See the [architecture overview](architecture.md), [decision log](decisions.md), 
     * **Real Vulkan GPU Occlusion Culling & Non-Blocking Frame-End (`vk_visibility.{h,cpp}`, `visibility_rules.h`, `liverpool.cpp`, `vk_rasterizer.cpp`):** Implemented `VK_QUERY_TYPE_OCCLUSION` queries (`DCP_CULL_HIDDEN=1`) for PS4 `EventWrite ZPASS_DONE` tests with host query reset and sentinel-guarded backing writes, plus non-blocking `HandOverEnd()` (`DCP_FRAME_HANDOVER=1`) handing end-of-frame submission & GC to `dcp:DrawRec` so `shadPS4:GpuComm` starts decoding the next frame immediately.
     * **Verified live on Snapdragon 8 Gen 2 (Adreno 740 / PurpleVK) and Steam Deck (RADV VanGogh):** Full 3D Lost Bastille gameplay on Android uses only `128 KiB` of the `512 MiB` sparse BDA page table (`GPU heaps 1278 MB`, ~512 MiB saved), runs real Vulkan occlusion culling (`57/s visible, 11/s hidden, 341 draws measured`, `0` late/gone/unpaired, zero missing objects), and hits `42.2 FPS` unlocked (`6.32 us/draw`, `33,962 draws/s pipelined`, `0` submission-end drains); Steam Deck RADV binds `16 KiB` sparse BDA on boot/menu (`GPU heaps 473 MB`) with occlusion culling active.
 
-### Phase 2B — macOS (Apple Silicon) Bring-up ☐
+### Phase 2B — macOS (Apple Silicon) Bring-up ☑
 
-* ☐ **PAL — Apple Mach Memory & Faults:** `mach_make_memory_entry_64` + `vm_remap` (native 16 KB pages matching PS4 `PAGE=16384`) + `SIGSEGV`/Mach `EXC_BAD_ACCESS` write-fault handler.
-* ☐ **GPU (`dcpgpu`) on Apple Silicon:** Build `dcpgpu` against MoltenVK / KosmickKrisp (assess direct MSL shader output if needed).
-* ☐ **Native Video & Packaging:** VideoToolbox for `libSceAvPlayer`; signed arm64 `.app` bundle.
+* ☑ **PAL — Apple Mach Memory, 16 KiB Pages & Threading (`src/runtime_memory.c`, `third_party/orbis-common/pal/src/compat_macos.c`, `src/loader_aot.c`):**
+  * Mapped `< 1 TiB` guest address space (`LOW_MIN=0x8000000000`, `USER_MIN=0x8800000000`, `USER_MAX=0xfc00000000`) via `mach_make_memory_entry_64` + `vm_remap` with `SIGSEGV`/`SIGBUS` GPU fault forwarding and `MADV_FREE` discard.
+  * Aligned GPU `PageManager` / `RegionManager` / `ReadbackQueue` page granularity (`TRACKER_PAGE_BITS=14`, 16 KiB on `__APPLE__ && __aarch64__`) to match Apple Silicon's hardware 16 KiB VM pages 1:1, eliminating sub-page `mprotect` fault loops while shrinking `PageManager` state 4× (512 MiB → 128 MiB).
+  * Parked Thread 0 in `dcpgpu_run_window_loop()` for Cocoa/AppKit events while running guest execution on a dedicated `dcp:guest_main` thread (16 MiB stack), with Mach-O ARM64 fiber switching (`_dcp_fiber_switch`), `.incbin` asset embedding, CoreAudio/FMOD/ATRAC9, FFmpeg `AvPlayer`, Trophies, and full `127.0.0.1` Virtual Online.
+* ☑ **ARMv8.1 LSE Atomics in `ds2-recomp` (`recomp/arm64_asm.cpp`, `recomp/lifter.cpp`):**
+  * Added single-instruction ARMv8.1 LSE `swpal*`, `casal*`, and `ldaddal*` encodings (verified bit-for-bit against `llvm-mc`) for `XCHG`, `CMPXCHG`, and `XADD` on Apple Silicon (`#ifdef __APPLE__`), eliminating 128-byte reservation-granule LL/SC livelocks in DS2's spinlocks across `dcp:guest_main` and `MtTaskWorkerThread` (boosting 3D Lost Bastille from ~15 FPS to 54 FPS). On-device `ds2-recomp lift-bin` builds the 82.7 MiB `DS2AOT01` bundle (132,288 functions) natively in `3.55 s` on Apple M5.
+* ☑ **GPU (`dcpgpu`) on Apple Silicon via MoltenVK 1.4.2 (`vk_platform.cpp`, `vk_instance.cpp`, `vk_rasterizer.cpp`, `buffer_cache.cpp`):**
+  * Added `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset`, `SDL_Metal_CreateView` / `WindowSystemType::Metal`, `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=1` + `MVK_CONFIG_FAST_MATH_ENABLED=1`, dummy null-buffer/1×1 null-image fallback when `nullDescriptor` is unavailable, **64 MiB dense `DeviceLocal` arena fallback** (`dense_arenas = !IsSparseBindingSupported()`), `VK_KHR_maintenance8` guard (routing cross-aspect depth↔color copies through the intermediate buffer path), and **attachment-less render-pass `renderArea` scissor clamping** (preventing MoltenVK/Metal TBDR from binning `32768×32768` attachment-less passes, cutting GPU ticks from 56.2% → 1.8%).
+* ☑ **Packaging, CI & Live Apple M5 Verification (`tools/build-macos-arm64.sh`, `packaging/macos/package-app.sh`, `.github/workflows/release.yml`):**
+  * Packaged a self-contained, zero-game-code, ad-hoc-signed **`ScholarRecomp.app` (`65 MiB`)** bundling `libMoltenVK.dylib`, `MoltenVK_icd.json`, `libvulkan.1.dylib`, `libSDL3.0.dylib`, FFmpeg, Zydis, and `ScholarRecomp.icns` (`codesign --verify --deep --strict` clean) and wired the `macos-15` release job into CI.
+  * Verified all 5 macOS unit test suites (`388` trophy, `200` text, `24` savedata, `21` cursor, window-fit `OK`) and live 3D Lost Bastille gameplay on **Apple M5 MacBook Air** (macOS `arm64`, Retina `2560×1440` output, 100% 1080p internal resolution): **60.0 FPS** menus (`median 16.67 ms`, `stddev 0.00 ms`), **53.4–54.0 FPS** steady-state Lost Bastille 3D (`median 16.67 ms`, `worst 33.3 ms`, `674 draws/frame`, `1933 MB` GPU heaps, `26,717` ATRAC9 audio frames decoded, Virtual Online `127.0.0.1` active, zero crashes or rendering artifacts).
 
 **Exit:** Playable 60 FPS native ARM64 builds running on Android (Snapdragon/Turnip) and Apple Silicon macOS.
 

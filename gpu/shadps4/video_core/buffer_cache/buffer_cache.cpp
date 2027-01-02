@@ -61,19 +61,28 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
       stream_buffer{instance, scheduler, MemoryType::Stream, STREAM_BUFFER_SIZE},
       gds_buffer{instance, 0, GDS_BUFFER_SIZE, MemoryType::Stream, "GDS Buffer"},
       memory_semaphore{instance} {
-    while (arena_page_bits > MIN_ARENA_PAGE_BITS &&
-           (u64{2} << arena_page_bits) > instance.GetMaxBufferSize()) {
-        --arena_page_bits;
+    dense_arenas = !instance.IsSparseBindingSupported();
+    if (dense_arenas) {
+        arena_page_bits = MIN_ARENA_PAGE_BITS; // 64 MiB dense arenas on drivers without sparse residency (e.g. MoltenVK)
+    } else {
+        while (arena_page_bits > 30 &&
+               (u64{2} << arena_page_bits) > instance.GetMaxBufferSize()) {
+            --arena_page_bits;
+        }
     }
     arena_page_size = u64{1} << arena_page_bits;
     num_arena_pages = u64{1} << (ADDRESS_SPACE_BITS - arena_page_bits);
-    if (arena_page_bits != MAX_ARENA_PAGE_BITS) {
+    if (dense_arenas) {
+        std::printf("Buffer cache: dense device-local arenas (%llu MiB pages; sparse residency unavailable)\n",
+                    static_cast<unsigned long long>(arena_page_size >> 20));
+    } else if (arena_page_bits != MAX_ARENA_PAGE_BITS) {
         LOG_INFO(Render_Vulkan, "Buffer arenas of {} MiB (driver buffer limit {} MiB)",
                  arena_page_size >> 20, instance.GetMaxBufferSize() >> 20);
     }
     const vk::BufferCreateInfo probe_ci = {
-        .flags =
-            vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
+        .flags = dense_arenas ? vk::BufferCreateFlags{}
+                              : (vk::BufferCreateFlagBits::eSparseBinding |
+                                 vk::BufferCreateFlagBits::eSparseResidency),
         .size = arena_page_size,
         .usage = ARENA_USAGE,
         .sharingMode = vk::SharingMode::eExclusive,
@@ -83,7 +92,8 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     };
     const auto device = instance.GetDevice();
     const auto reqs = device.getBufferMemoryRequirements(req_info).memoryRequirements;
-    block_size = Common::AlignUp(std::max<u64>(reqs.alignment, MIN_BLOCK_SIZE), reqs.alignment);
+    const u64 min_block = dense_arenas ? 64_KB : MIN_BLOCK_SIZE;
+    block_size = Common::AlignUp(std::max<u64>(reqs.alignment, min_block), reqs.alignment);
     ASSERT_MSG(std::popcount(block_size) == 1, "Sparse block size {} is not a power of 2",
                block_size);
     block_shift = std::bit_width(block_size) - 1;
@@ -380,9 +390,13 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
         if (!first_arena) {
             const u64 base_block = Common::AlignDownPow2<u64>(first_block, blocks_per_arena_page);
             const u64 num_pages = last_page - first_page + 1;
+            const u64 alloc_bytes = num_pages << arena_page_bits;
             const auto* new_arena =
-                &arenas.emplace_back(instance, base_block << block_shift,
-                                     num_pages << arena_page_bits, MemoryType::Sparse);
+                &arenas.emplace_back(instance, base_block << block_shift, alloc_bytes,
+                                     dense_arenas ? MemoryType::DeviceLocal : MemoryType::Sparse);
+            if (dense_arenas) {
+                DcpStats::arena_bytes.fetch_add(alloc_bytes, std::memory_order_relaxed);
+            }
             address_space[first_page] = new_arena;
             address_space[last_page] = new_arena;
         }
@@ -398,18 +412,58 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const u64 base_block = first_addr >> block_shift;
     const u64 total_size = first_size + last_size;
     const u64 end_block = (first_addr + total_size) >> block_shift;
-    auto* new_arena = &arenas.emplace_back(instance, first_addr, total_size, MemoryType::Sparse);
-    auto* bind = BindsForArena(new_arena);
-    resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
-        const u64 start = std::max(base_block, backing.start);
-        const u64 end = std::min(end_block, backing.end);
-        bind->binds.push_back(vk::SparseMemoryBind{
-            .resourceOffset = (start - base_block) << block_shift,
-            .size = (end - start) << block_shift,
-            .memory = backing.memory,
-            .memoryOffset = backing.offset + ((start - backing.start) << block_shift),
+    auto* new_arena = &arenas.emplace_back(
+        instance, first_addr, total_size,
+        dense_arenas ? MemoryType::DeviceLocal : MemoryType::Sparse);
+    if (dense_arenas) {
+        DcpStats::arena_bytes.fetch_add(total_size, std::memory_order_relaxed);
+        if (first_arena) {
+            const vk::BufferCopy copy{0, 0, first_size};
+            runtime.CopyBuffer(first_arena, new_arena, std::span{&copy, 1});
+        }
+        if (last_arena) {
+            const vk::BufferCopy copy{0, first_size, last_size};
+            runtime.CopyBuffer(last_arena, new_arena, std::span{&copy, 1});
+        }
+        // Re-point BDA page table entries for any already-resident blocks in the migrated span.
+        u64 update_blocks = 0;
+        resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
+            const u64 s = std::max(base_block, backing.start);
+            const u64 e = std::min(end_block, backing.end);
+            update_blocks += (e - s);
         });
-    });
+        if (update_blocks > 0) {
+            boost::container::small_vector<vk::BufferCopy, 8> copies;
+            const auto staging = staging_pool.Request(update_blocks * sizeof(vk::DeviceAddress),
+                                                      MemoryType::HostUncached);
+            auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
+            u64 offset = staging.offset;
+            resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
+                const u64 s = std::max(base_block, backing.start);
+                const u64 e = std::min(end_block, backing.end);
+                for (u64 b = s; b < e; ++b) {
+                    *(bda_addrs++) = new_arena->BufferDeviceAddress() + ((b - base_block) << block_shift);
+                }
+                const u64 copy_size = (e - s) * sizeof(vk::DeviceAddress);
+                copies.emplace_back(offset, s * sizeof(vk::DeviceAddress), copy_size);
+                offset += copy_size;
+            });
+            staging.Flush();
+            runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+        }
+    } else {
+        auto* bind = BindsForArena(new_arena);
+        resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
+            const u64 start = std::max(base_block, backing.start);
+            const u64 end = std::min(end_block, backing.end);
+            bind->binds.push_back(vk::SparseMemoryBind{
+                .resourceOffset = (start - base_block) << block_shift,
+                .size = (end - start) << block_shift,
+                .memory = backing.memory,
+                .memoryOffset = backing.offset + ((start - backing.start) << block_shift),
+            });
+        });
+    }
 
     u64 base_page = first_addr >> arena_page_bits;
     for (u32 page = 0; page < (first_size >> arena_page_bits); ++page) {
@@ -435,19 +489,22 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
     DcpStats::Timer timer{DcpStats::t_resident};
 
-    const vk::MemoryAllocateInfo alloc_info = {
-        .allocationSize = resident_blocks << block_shift,
-        .memoryTypeIndex = arena_memory_type_index,
-    };
-    const auto device_memory = Vulkan::Check(instance.GetDevice().allocateMemory(alloc_info));
-    DcpStats::arena_bytes.fetch_add(alloc_info.allocationSize, std::memory_order_relaxed);
+    vk::DeviceMemory device_memory{};
+    if (!dense_arenas) {
+        const vk::MemoryAllocateInfo alloc_info = {
+            .allocationSize = resident_blocks << block_shift,
+            .memoryTypeIndex = arena_memory_type_index,
+        };
+        device_memory = Vulkan::Check(instance.GetDevice().allocateMemory(alloc_info));
+        DcpStats::arena_bytes.fetch_add(alloc_info.allocationSize, std::memory_order_relaxed);
+    }
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
         staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
 
     u64 memory_offset{};
-    ArenaBinds* binds = BindsForArena(arena);
+    ArenaBinds* binds = dense_arenas ? nullptr : BindsForArena(arena);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
     for (const auto& range : bind_ranges) {
@@ -460,16 +517,20 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
 
         LOG_INFO(Render, "Making range start={}, end={} resident", backing.start, backing.end);
 
-        const auto& bind = binds->binds.emplace_back(vk::SparseMemoryBind{
-            .resourceOffset = (range.start << block_shift) - arena->cpu_addr,
-            .size = (range.end - range.start) << block_shift,
-            .memory = device_memory,
-            .memoryOffset = memory_offset,
-        });
-        memory_offset += bind.size;
+        const u64 resource_offset = (range.start << block_shift) - arena->cpu_addr;
+        const u64 range_bytes = (range.end - range.start) << block_shift;
+        if (!dense_arenas) {
+            binds->binds.emplace_back(vk::SparseMemoryBind{
+                .resourceOffset = resource_offset,
+                .size = range_bytes,
+                .memory = device_memory,
+                .memoryOffset = memory_offset,
+            });
+            memory_offset += range_bytes;
+        }
 
-        for (u32 block = 0; block < bind.size; block += block_size) {
-            *(bda_addrs++) = arena->BufferDeviceAddress() + bind.resourceOffset + block;
+        for (u64 block = 0; block < range_bytes; block += block_size) {
+            *(bda_addrs++) = arena->BufferDeviceAddress() + resource_offset + block;
         }
         const u64 copy_size = (backing.end - backing.start) * sizeof(vk::DeviceAddress);
         copies.emplace_back(offset, backing.start * sizeof(vk::DeviceAddress), copy_size);

@@ -184,7 +184,23 @@ static ABI int32_t mutex_timedlock(GuestMutex **mutex, uint32_t usec) {
     if (e) return e;
     struct timespec end;
     if (deadline_after(&end, usec)) return orbis_error(EINVAL);
+#ifdef __APPLE__
+    int rc = pthread_mutex_trylock(&(*mutex)->native);
+    while (rc == EBUSY) {
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        if (now.tv_sec > end.tv_sec || (now.tv_sec == end.tv_sec && now.tv_nsec >= end.tv_nsec)) {
+            rc = ETIMEDOUT;
+            break;
+        }
+        struct timespec nap = {0, 100000}; /* 100 us */
+        nanosleep(&nap, NULL);
+        rc = pthread_mutex_trylock(&(*mutex)->native);
+    }
+    e = timed_error(rc);
+#else
     e = timed_error(pthread_mutex_timedlock(&(*mutex)->native, &end));
+#endif
     if (!e) ++locks;
     return e;
 }

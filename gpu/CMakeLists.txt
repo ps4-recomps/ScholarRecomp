@@ -49,7 +49,9 @@ find_program(GLSLANG_COMPILER NAMES glslang glslangValidator REQUIRED)
 # MSYS2 has no magic_enum, miniz or VMA CMake packages: the fetched sources and header are used.
 add_library(magic_enum INTERFACE)
 target_include_directories(magic_enum INTERFACE third_party/magic_enum/include third_party/magic_enum/include/magic_enum)
-find_path(VMA_INCLUDE_DIR vk_mem_alloc.h PATH_SUFFIXES vma REQUIRED)
+find_path(VMA_INCLUDE_DIR vk_mem_alloc.h
+    HINTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vma/include
+    PATH_SUFFIXES vma REQUIRED)
 add_library(VulkanMemoryAllocator INTERFACE)
 target_include_directories(VulkanMemoryAllocator INTERFACE ${VMA_INCLUDE_DIR})
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -178,6 +180,9 @@ target_link_libraries(dcpgpu PUBLIC Vulkan::Headers Vulkan::Vulkan fmt::fmt Boos
     VulkanMemoryAllocator PkgConfig::XXHASH SDL3::SDL3 PNG::PNG miniz sirit)
 if (DCPGPU_IS_X86_64)
     target_link_libraries(dcpgpu PUBLIC Zydis::Zydis)
+endif()
+if (APPLE)
+    target_link_libraries(dcpgpu PUBLIC "-framework Cocoa" "-framework Metal" "-framework QuartzCore" "-framework IOKit" "-framework CoreFoundation")
 endif()
 if (ANDROID)
     find_path(ADRENOTOOLS_INCLUDE_DIR adrenotools/driver.h)

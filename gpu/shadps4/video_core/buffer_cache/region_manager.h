@@ -288,7 +288,8 @@ private:
         constexpr u64 default_mb = 16;
 #endif
         static const s64 cap =
-            static_cast<s64>(std::min<u64>(EnvValue("DCP_HOT_PAGES_MB", default_mb), 1 << 20) * 256);
+            static_cast<s64>(std::min<u64>(EnvValue("DCP_HOT_PAGES_MB", default_mb), 1 << 20) *
+                             ((1ULL << 20) / TRACKER_BYTES_PER_PAGE));
         return cap;
     }
     static std::chrono::seconds HotPeriod() {
@@ -296,7 +297,7 @@ private:
         return period;
     }
     static constexpr size_t HotWindowPages() {
-        return 64; // 256 KiB window (64 * 4 KiB)
+        return (256ULL << 10) / TRACKER_BYTES_PER_PAGE; // 256 KiB window (64 * 4 KiB or 16 * 16 KiB)
     }
     static size_t CountPages(const RegionBits& bits) {
         size_t count = 0;

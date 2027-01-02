@@ -122,7 +122,7 @@ vk::SurfaceKHR CreateSurface(vk::Instance instance, const Frontend::WindowSDL& e
 #elif defined(VK_USE_PLATFORM_METAL_EXT)
     if (window_info.type == Frontend::WindowSystemType::Metal) {
         const vk::MetalSurfaceCreateInfoEXT macos_ci = {
-            .pLayer = static_cast<const CAMetalLayer*>(window_info.render_surface),
+            .pLayer = static_cast<CAMetalLayer*>(window_info.render_surface),
         };
 
         if (instance.createMetalSurfaceEXT(&macos_ci, nullptr, &surface) != vk::Result::eSuccess) {
@@ -224,6 +224,10 @@ std::vector<const char*> GetInstanceExtensions(Frontend::WindowSystemType window
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
+#if defined(__APPLE__)
+    extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+#endif
+
     // Sanitize extension list
     std::erase_if(extensions, [&](const char* extension) -> bool {
         const auto it =
@@ -274,20 +278,44 @@ std::vector<const char*> GetInstanceLayers(bool enable_validation, bool enable_c
     return layers;
 }
 
+#if defined(__APPLE__)
+static void EnsureAppleMoltenVkEnv() {
+    // MoltenVK on Apple Silicon needs Metal 3 argument buffers for robustBufferAccess2 / nullDescriptor / BDA.
+    if (!std::getenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS")) {
+        setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "1", 0);
+    }
+    if (!std::getenv("MVK_CONFIG_FAST_MATH_ENABLED")) {
+        setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 0);
+    }
+    if (!std::getenv("VK_DRIVER_FILES") && !std::getenv("VK_ICD_FILENAMES")) {
+        char path[PATH_MAX];
+        u32 length = PATH_MAX;
+        if (_NSGetExecutablePath(path, &length) == 0) {
+            const auto exe_dir = std::filesystem::path(path).parent_path();
+            const std::array candidates = {
+                exe_dir / "MoltenVK_icd.json",
+                exe_dir.parent_path() / "Resources" / "vulkan" / "icd.d" / "MoltenVK_icd.json",
+                std::filesystem::path("/opt/homebrew/share/vulkan/icd.d/MoltenVK_icd.json"),
+                std::filesystem::path("/usr/local/share/vulkan/icd.d/MoltenVK_icd.json"),
+            };
+            for (const auto& candidate : candidates) {
+                std::error_code ec;
+                if (std::filesystem::exists(candidate, ec)) {
+                    setenv("VK_DRIVER_FILES", candidate.c_str(), 0);
+                    break;
+                }
+            }
+        }
+    }
+}
+#endif
+
 vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool enable_validation,
                                   bool enable_crash_diagnostic) {
     LOG_INFO(Render_Vulkan, "Creating vulkan instance");
 
 #if defined(__APPLE__)
-    // Initialize the environment with the path to the included ICD, so that the loader will
-    // find it.
-    static const auto icd_path = [] {
-        char path[PATH_MAX];
-        u32 length = PATH_MAX;
-        _NSGetExecutablePath(path, &length);
-        return std::filesystem::path(path).parent_path();
-    }();
-    setenv("VK_DRIVER_FILES", icd_path.c_str(), true);
+    EnsureAppleMoltenVkEnv();
 #endif
 
     PFN_vkGetInstanceProcAddr vk_get_instance_proc_addr = nullptr;
@@ -460,8 +488,18 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
         },
     };
 
+    vk::InstanceCreateFlags instance_flags{};
+#if defined(__APPLE__)
+    if (std::ranges::any_of(extensions, [](const char* ext) {
+            return std::strcmp(ext, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0;
+        })) {
+        instance_flags |= vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
+    }
+#endif
+
     vk::StructureChain<vk::InstanceCreateInfo, vk::LayerSettingsCreateInfoEXT> instance_ci_chain = {
         vk::InstanceCreateInfo{
+            .flags = instance_flags,
             .pApplicationInfo = &application_info,
             .enabledLayerCount = static_cast<u32>(layers.size()),
             .ppEnabledLayerNames = layers.data(),
@@ -515,8 +553,21 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
 
 // dcp: init(Instance) must run in this file, the only one that defines VK_USE_PLATFORM_*.
 vk::ResultValue<vk::UniqueInstance> CreateProbeInstance() {
+#if defined(__APPLE__)
+    EnsureAppleMoltenVkEnv();
+    const char* ext = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
+    const vk::ApplicationInfo application{.apiVersion = TargetVulkanApiVersion};
+    const vk::InstanceCreateInfo ci{
+        .flags = vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR,
+        .pApplicationInfo = &application,
+        .enabledExtensionCount = 1,
+        .ppEnabledExtensionNames = &ext,
+    };
+    auto created = vk::createInstanceUnique(ci);
+#else
     const vk::ApplicationInfo application{.apiVersion = TargetVulkanApiVersion};
     auto created = vk::createInstanceUnique({.pApplicationInfo = &application});
+#endif
     if (created.result == vk::Result::eSuccess) {
         VULKAN_HPP_DEFAULT_DISPATCHER.init(*created.value);
     }

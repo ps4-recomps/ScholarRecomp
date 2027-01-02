@@ -1253,6 +1253,30 @@ bool encode_instruction(AssemblerState& st, std::string_view mnem, std::string_v
         return true;
     }
 
+    // ARMv8.1 LSE atomics (swpal / casal / ldaddal) — lock-free hardware atomics that avoid
+    // LL/SC reservation-granule livelocks on Apple Silicon's 128-byte cache lines.
+    if (mnem == "swpal" || mnem == "swpalb" || mnem == "swpalh" ||
+        mnem == "ldaddal" || mnem == "ldaddalb" || mnem == "ldaddalh" ||
+        mnem == "casal" || mnem == "casalb" || mnem == "casalh") {
+        Reg rs, rt, rn;
+        if (nops != 3 || !parse_reg(ops[0], rs) || !parse_reg(ops[1], rt)) {
+            err = "bad lse atomic";
+            return false;
+        }
+        std::string_view mem = trim(ops[2]);
+        if (mem.size() < 3 || mem.front() != '[' || mem.back() != ']' ||
+            !parse_reg(mem.substr(1, mem.size() - 2), rn)) {
+            err = "bad lse atomic mem";
+            return false;
+        }
+        uint32_t sz = (mnem.back() == 'b') ? 0u : (mnem.back() == 'h') ? 1u : (is_64(rt) ? 3u : 2u);
+        uint32_t base = (mnem[0] == 's') ? 0x38e08000u   // swpal*
+                      : (mnem[0] == 'l') ? 0x38e00000u   // ldaddal*
+                                         : 0x08e0fc00u;  // casal*
+        st.emit((sz << 30) | base | (uint32_t(rs.num) << 16) | (uint32_t(rn.num) << 5) | rt.num);
+        return true;
+    }
+
     // Exclusive atomics (ldaxr/stlxr/ldaxp/stlxp)
     if (mnem == "ldaxr" || mnem == "ldaxrb" || mnem == "ldaxrh") {
         Reg rt, rn;

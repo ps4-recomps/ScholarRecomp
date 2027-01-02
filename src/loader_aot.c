@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,11 +17,21 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libkern/OSCacheControl.h>
+#include "orbis_pal/compat_macos.h"
+#endif
 #ifdef DCP_ANDROID_APK
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
+#endif
+#if defined(DCP_ANDROID_APK) || defined(DCP_AOT_LAUNCHER)
 #include "dcp_launcher.h"
 #include "trophies/trophy_runtime.h"
 #include "vonline_invaders.h"
@@ -164,7 +175,12 @@ static void aot_unresolved_import(GuestContext *ctx, uint64_t id) {
 }
 
 static void fault_handler(int sig, siginfo_t *info, void *context) {
+#ifdef __APPLE__
+    /* macOS Mach VM raises SIGBUS (as well as SIGSEGV) on PROT_NONE / PROT_READ page faults. */
+    if (g_gpu_enabled && (sig == SIGSEGV || sig == SIGBUS) && dcpgpu_handle_fault(context, info->si_addr)) return;
+#else
     if (g_gpu_enabled && sig == SIGSEGV && dcpgpu_handle_fault(context, info->si_addr)) return;
+#endif
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
         sigjmp_buf *recover = runtime_fault_recover;
         runtime_fault_recover = NULL;
@@ -177,10 +193,27 @@ static void fault_handler(int sig, siginfo_t *info, void *context) {
 
     ucontext_t *uc = (ucontext_t *)context;
     char buf[1024];
-#if defined(__aarch64__) && defined(__linux__)
+#if defined(__aarch64__) && (defined(__linux__) || defined(__APPLE__))
+#ifdef __APPLE__
+    uintptr_t pc = orbis_uc_get_pc(context);
+    uintptr_t lr = orbis_uc_get_lr(context);
+    uintptr_t sp = orbis_uc_get_sp(context);
+    const uint64_t *xregs = orbis_uc_get_xregs(context);
+    uint64_t r0 = xregs ? xregs[0] : 0, r1 = xregs ? xregs[1] : 0, r2 = xregs ? xregs[2] : 0, r3 = xregs ? xregs[3] : 0;
+    uint64_t r4 = xregs ? xregs[4] : 0, r5 = xregs ? xregs[5] : 0, r6 = xregs ? xregs[6] : 0, r7 = xregs ? xregs[7] : 0;
+    uint64_t r26 = xregs ? xregs[26] : 0, r27 = xregs ? xregs[27] : 0, r28 = xregs ? xregs[28] : 0;
+#else
     uintptr_t pc = (uintptr_t)uc->uc_mcontext.pc;
     uintptr_t lr = (uintptr_t)uc->uc_mcontext.regs[30];
     uintptr_t sp = (uintptr_t)uc->uc_mcontext.sp;
+    uint64_t r0 = (uint64_t)uc->uc_mcontext.regs[0], r1 = (uint64_t)uc->uc_mcontext.regs[1];
+    uint64_t r2 = (uint64_t)uc->uc_mcontext.regs[2], r3 = (uint64_t)uc->uc_mcontext.regs[3];
+    uint64_t r4 = (uint64_t)uc->uc_mcontext.regs[4], r5 = (uint64_t)uc->uc_mcontext.regs[5];
+    uint64_t r6 = (uint64_t)uc->uc_mcontext.regs[6], r7 = (uint64_t)uc->uc_mcontext.regs[7];
+    uint64_t r26 = (uint64_t)uc->uc_mcontext.regs[26], r27 = (uint64_t)uc->uc_mcontext.regs[27];
+    uint64_t r28 = (uint64_t)uc->uc_mcontext.regs[28];
+#endif
+    (void)uc;
     Dl_info where;
     const char *sym = (dladdr((void *)pc, &where) && where.dli_sname) ? where.dli_sname : "?";
     uintptr_t sym_off = (dladdr((void *)pc, &where) && where.dli_saddr)
@@ -198,12 +231,7 @@ static void fault_handler(int sig, siginfo_t *info, void *context) {
                      "  x4(rsp)=%016" PRIx64 " x5(rbp)=%016" PRIx64 " x6(rsi)=%016" PRIx64 " x7(rdi)=%016" PRIx64 "\n"
                      "  x26(img)=%016" PRIx64 " x27(tls)=%016" PRIx64 " x28(ctx)=%016" PRIx64 "\n",
                      sig, info->si_code, info->si_addr, (void *)pc, sym, sym_off, (void *)lr, (void *)sp,
-                     (uint64_t)uc->uc_mcontext.regs[0], (uint64_t)uc->uc_mcontext.regs[1],
-                     (uint64_t)uc->uc_mcontext.regs[2], (uint64_t)uc->uc_mcontext.regs[3],
-                     (uint64_t)uc->uc_mcontext.regs[4], (uint64_t)uc->uc_mcontext.regs[5],
-                     (uint64_t)uc->uc_mcontext.regs[6], (uint64_t)uc->uc_mcontext.regs[7],
-                     (uint64_t)uc->uc_mcontext.regs[26], (uint64_t)uc->uc_mcontext.regs[27],
-                     (uint64_t)uc->uc_mcontext.regs[28]);
+                     r0, r1, r2, r3, r4, r5, r6, r7, r26, r27, r28);
 #else
     (void)uc;
     int n = snprintf(buf, sizeof(buf), "AOT Fault (signal %d) addr=%p\n", sig, info->si_addr);
@@ -264,6 +292,51 @@ static int sfo_value(const char *path, const char *key, char *text, size_t text_
     }
     return 0;
 }
+
+#ifdef __APPLE__
+typedef struct {
+    int native_libc;
+    uint64_t main_tls[4];
+    uint64_t procparam;
+    uint64_t entry;
+} GuestMainArgs;
+
+static void *guest_main_thread(void *arg) {
+    GuestMainArgs *a = (GuestMainArgs *)arg;
+    pthread_setname_np("dcp:guest_main");
+    enum { MAIN_STACK = 8 * 1024 * 1024 };
+    void *main_stack = runtime_stack_acquire(MAIN_STACK);
+    if (!main_stack) fail("cannot allocate guest main stack");
+    ds2_aot_set_thread_stack(main_stack, MAIN_STACK);
+
+    if (a->native_libc) {
+        for (uint64_t m = 0; m < g_module_count; ++m) {
+            if (g_modules[m].tls_module)
+                runtime_set_module_tls(g_modules[m].tls_module, g_image + g_modules[m].tls_address,
+                                       g_modules[m].tls_filesz, g_modules[m].tls_memsz);
+        }
+        runtime_set_main_tls(g_image + a->main_tls[0], a->main_tls[1], a->main_tls[2], a->main_tls[3]);
+        runtime_thread_attach_main();
+        runtime_orbis_fpu();
+        runtime_set_procparam(g_image + a->procparam);
+
+        for (uint64_t m = 0; m < g_module_count; ++m) {
+            printf("AOT: starting linked module %" PRIu64 " at guest offset 0x%" PRIx64 "\n",
+                   m, g_modules[m].init);
+            int result = (int)ds2_aot_call((uintptr_t)(g_image + g_modules[m].init), 0, 0, 0, 0);
+            printf("AOT: module %" PRIu64 " initializer returned %d\n", m, result);
+            if (result) fail("module initializer failed");
+        }
+    }
+
+    printf("AOT: entering lifted eboot.bin at guest offset 0x%" PRIx64 "\n", a->entry);
+    g_entered_game = 1;
+    struct { uint64_t argc; const char *argv[2]; } params = {1, {"/app0/eboot.bin", NULL}};
+    ds2_aot_call((uintptr_t)(g_image + a->entry), (uint64_t)(uintptr_t)&params, 0, 0, 0);
+    fail("entry unexpectedly returned");
+    return NULL;
+}
+#endif
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -346,12 +419,13 @@ int main(int argc, char **argv) {
     } else if (boot) {
         first_option = 2;
     }
+    const char *install_source = NULL, *prepare_app0 = NULL, *prepare_out = NULL;
     for (int i = first_option; i < argc; ++i) {
         if (!strcmp(argv[i], "--cpu-only")) cpu_only = 1;
         else if (!strcmp(argv[i], "--strict-imports")) strict_imports = 1;
         else if (!strcmp(argv[i], "--check-imports")) check_imports = 1;
         else if (!strcmp(argv[i], "--launcher")) force_launcher = 1;
-        else if (!strcmp(argv[i], "--no-launcher")) skip_launcher = 1;
+        else if (!strcmp(argv[i], "--no-launcher") || !strcmp(argv[i], "--dcp-skip-launcher")) skip_launcher = 1;
         else if (!strcmp(argv[i], "--aot") && i + 1 < argc) aot_bundle = argv[++i];
         else if (!strcmp(argv[i], "--content-profile") && i + 1 < argc) content_profile = argv[++i];
         else if (!strcmp(argv[i], "--app0") && i + 1 < argc) app0 = argv[++i];
@@ -359,12 +433,55 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--logs") && i + 1 < argc) logs_dir = argv[++i];
         else if (!strcmp(argv[i], "--log") && i + 1 < argc) log_file = argv[++i];
         else if (!strcmp(argv[i], "--timeout") && i + 1 < argc) timeout_seconds = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(argv[i], "--install") && i + 1 < argc) install_source = argv[++i];
+        else if (!strcmp(argv[i], "--prepare-image") && i + 2 < argc) { prepare_app0 = argv[++i]; prepare_out = argv[++i]; }
+        else if (!strncmp(argv[i], "-psn_", 5)) { /* macOS LaunchServices process serial number */ }
         else {
-            fprintf(stderr, "Unknown option: %s\nUsage: %s <boot.bin> [--cpu-only] [--strict-imports] [--check-imports] [--content-profile file] [--app0 dir] [--user dir] [--logs dir] [--log file] [--timeout sec]\n",
+            fprintf(stderr, "Unknown option: %s\nUsage: %s [boot.bin] [--cpu-only] [--strict-imports] [--check-imports] [--launcher] [--no-launcher] [--aot file] [--content-profile file] [--app0 dir] [--user dir] [--logs dir] [--log file] [--timeout sec] [--install path] [--prepare-image app0 out]\n",
                     argv[i], argv[0]);
             return 1;
         }
     }
+#if defined(DCP_AOT_LAUNCHER) && !defined(DCP_ANDROID_APK)
+    if (prepare_app0 && prepare_out) {
+        char err[512] = "";
+        if (dcp_build_boot_image(prepare_app0, prepare_out, err, sizeof(err)) != 0) {
+            fprintf(stderr, "ERROR: %s\n", err[0] ? err : "failed to build boot image");
+            return 1;
+        }
+        return 0;
+    }
+    static DcpPaths resolved;
+    static char desktop_aot[4096];
+    {
+        DcpPathRequest req = {boot, content_profile, app0, user_dir, logs_dir};
+        if (dcp_resolve_paths(&req, &resolved)) {
+            if (!boot) boot = resolved.boot;
+            if (!image_dir) image_dir = resolved.image_dir;
+            if (!content_profile && access(resolved.content_profile, R_OK) == 0)
+                content_profile = resolved.content_profile;
+            if (!app0) app0 = resolved.app0;
+            if (!user_dir) user_dir = resolved.user_dir;
+            if (!logs_dir) logs_dir = resolved.logs_dir;
+            if (!aot_bundle) {
+                const char *env_aot = getenv("DCP_AOT_BUNDLE");
+                if (env_aot && *env_aot) {
+                    aot_bundle = env_aot;
+                } else {
+                    snprintf(desktop_aot, sizeof(desktop_aot), "%s/game_aot.bin", image_dir);
+                    aot_bundle = desktop_aot;
+                }
+            }
+        }
+    }
+    if (install_source) {
+        return dcp_install_game(install_source, app0 ? app0 : "", image_dir ? image_dir : "");
+    }
+#else
+    (void)install_source;
+    (void)prepare_app0;
+    (void)prepare_out;
+#endif
     if (!boot) fail("boot.bin path required");
 
     if (logs_dir || log_file) {
@@ -375,7 +492,7 @@ int main(int argc, char **argv) {
         }
     }
 
-#if defined(DCP_AOT_DYNAMIC) && defined(DCP_ANDROID_APK)
+#if defined(DCP_AOT_DYNAMIC) && (defined(DCP_ANDROID_APK) || defined(DCP_AOT_LAUNCHER))
     if (!cpu_only && !check_imports && image_dir) {
         char settings_path[4096];
         snprintf(settings_path, sizeof(settings_path), "%s/ds2.ini", user_dir ? user_dir : ".");
@@ -388,14 +505,23 @@ int main(int argc, char **argv) {
         lcfg.logs_dir = logs_dir;
         lcfg.skip_once = skip_launcher;
         lcfg.force_show = force_launcher;
+#ifndef DCP_ANDROID_APK
+        lcfg.check_graphics = dcp_check_vulkan;
+#endif
         if (dcp_launcher_run(&lcfg) != DCP_LAUNCHER_PLAY) {
             runtime_log_flush();
             _exit(0);
         }
         /* Re-check content.bin in case the launcher just built the boot image on-device. */
+#ifdef DCP_ANDROID_APK
         if (!content_profile && access(apk_content, R_OK) == 0) {
             content_profile = apk_content;
         }
+#else
+        if (!content_profile && access(resolved.content_profile, R_OK) == 0) {
+            content_profile = resolved.content_profile;
+        }
+#endif
     }
 #else
     (void)image_dir;
@@ -525,7 +651,7 @@ int main(int argc, char **argv) {
         sfo_value(sfo, "TITLE_ID", serial, sizeof(serial), NULL);
         sfo_value(sfo, "ATTRIBUTE", NULL, 0, &attributes);
         snprintf(settings_file, sizeof(settings_file), "%s/ds2.ini", user_dir ? user_dir : ".");
-#ifdef DCP_ANDROID_APK
+#if defined(DCP_ANDROID_APK) || defined(DCP_AOT_LAUNCHER)
         trophy_runtime_configure(app0, user_dir ? user_dir : "user");
         runtime_vonline_configure(dcp_virtual_online(settings_file), user_dir ? user_dir : ".");
         runtime_vonline_patch_image(g_image, size);
@@ -677,9 +803,26 @@ int main(int argc, char **argv) {
             (uint64_t)(uintptr_t)&ds2_helper_sentinel,
         };
         memcpy(code_mem, rt_ptrs, sizeof(rt_ptrs));
+#ifdef __APPLE__
+        sys_icache_invalidate(code_mem, (size_t)hdr.code_size);
+        if (mprotect(code_mem, code_map_sz, PROT_READ | PROT_EXEC) != 0) {
+            /* Hardened Runtime fallback: allocate a MAP_JIT W^X region and copy into it. */
+            unsigned char *jit_mem = (unsigned char *)mmap(
+                NULL, code_map_sz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
+            if (jit_mem == MAP_FAILED) fail("mprotect/MAP_JIT failed for AOT code image");
+            pthread_jit_write_protect_np(0);
+            memcpy(jit_mem, code_mem, (size_t)hdr.code_size);
+            pthread_jit_write_protect_np(1);
+            sys_icache_invalidate(jit_mem, (size_t)hdr.code_size);
+            munmap(code_mem, code_map_sz);
+            code_mem = jit_mem;
+        }
+#else
         __builtin___clear_cache((char *)code_mem, (char *)code_mem + hdr.code_size);
         if (mprotect(code_mem, code_map_sz, PROT_READ | PROT_EXEC) != 0)
             fail("mprotect(PROT_READ|PROT_EXEC) failed for AOT code image");
+#endif
 
         g_aot_code_base = code_mem;
         g_aot_code_size = (size_t)hdr.code_size;
@@ -750,6 +893,30 @@ int main(int argc, char **argv) {
 
     printf("AOT: mapped %" PRIu64 " bytes at %p, %" PRIu64 " segments, %" PRIu64 " relocs, %zu dispatch entries (%" PRIu64 " lifted + %" PRIu64 " thunks)\n",
            size, (void *)g_image, ns, nr, total_dispatch, lifted_func_count, import_thunk_count);
+
+#ifdef __APPLE__
+    {
+        const char *headless = getenv("DCP_HEADLESS_VULKAN");
+        if (g_gpu_enabled && !(headless && headless[0] == '1')) {
+            static GuestMainArgs gargs;
+            gargs.native_libc = native_libc;
+            memcpy(gargs.main_tls, main_tls, sizeof(main_tls));
+            gargs.procparam = procparam;
+            gargs.entry = entry;
+            pthread_attr_t pattr;
+            pthread_attr_init(&pattr);
+            pthread_attr_setstacksize(&pattr, 16 * 1024 * 1024);
+            pthread_t gt;
+            if (pthread_create(&gt, &pattr, guest_main_thread, &gargs) != 0)
+                fail("cannot spawn guest main thread");
+            pthread_attr_destroy(&pattr);
+            pthread_detach(gt);
+            /* Thread 0 stays dedicated to the macOS Cocoa / SDL3 event loop. */
+            dcpgpu_run_window_loop();
+            return 0;
+        }
+    }
+#endif
 
     /* Allocate 8 MiB guest main stack below 1 TiB (and below 39-bit top on Android). */
     enum { MAIN_STACK = 8 * 1024 * 1024 };

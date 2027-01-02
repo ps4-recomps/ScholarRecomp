@@ -129,7 +129,7 @@ const char *runtime_symbol(const char *nid);
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid);
 uintptr_t runtime_kernel_resolve(const char *name);
 uintptr_t runtime_file_resolve(const char *name);
-#if defined(DCP_AOT_BACKEND) && !defined(DCP_ANDROID_APK)
+#if defined(DCP_AOT_BACKEND) && !defined(DCP_ANDROID_APK) && !defined(DCP_AOT_LAUNCHER)
 /* Standalone CPU/GPU diagnostics have no launcher or embedded server. */
 static inline uintptr_t runtime_vonline_resolve(const char *name) { (void)name; return 0; }
 static inline int runtime_vonline_enabled(void) { return 0; }

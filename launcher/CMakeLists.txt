@@ -41,6 +41,19 @@ add_library(dcp_launcher_core STATIC aot_builder.cpp boot_image.cpp controllers.
 target_include_directories(dcp_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src
     ${ORBIS_COMMON_DIR}/pkg/include ${ORBIS_COMMON_DIR}/pkg/include/orbis_pkg)
 target_link_libraries(dcp_launcher_core PUBLIC trg_core SDL3::SDL3 PRIVATE ZLIB::ZLIB)
+if (DCP_IS_MACOS_ARM64)
+    # On-device ARM64 AOT bundle builder (DS2AOT01) runs in-process inside the launcher.
+    target_sources(dcp_launcher_core PRIVATE
+        ${PROJECT_SOURCE_DIR}/recomp/boot_image.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/eh_frame.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/cfg.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/arm64_emit.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/arm64_asm.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/lifter.cpp
+        ${PROJECT_SOURCE_DIR}/recomp/lifter_simd.cpp)
+    target_compile_definitions(dcp_launcher_core PUBLIC DCP_AOT_DYNAMIC=1)
+    target_link_libraries(dcp_launcher_core PRIVATE Zydis::Zydis)
+endif()
 # Hashes and ciphers: CNG on Windows, OpenSSL's libcrypto elsewhere.
 if (WIN32)
     target_sources(dcp_launcher_core PRIVATE ${ORBIS_COMMON_DIR}/pkg/src/crypto_win.cpp)

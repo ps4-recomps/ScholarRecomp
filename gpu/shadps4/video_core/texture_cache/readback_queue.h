@@ -4,6 +4,7 @@
 #include <cassert>
 #include <deque>
 #include <utility>
+#include "video_core/buffer_cache/region_definitions.h"
 
 namespace VideoCore {
 
@@ -72,8 +73,9 @@ public:
 private:
     static bool OverlapsPage(const Entry& entry, std::uint64_t address, std::uint64_t size) {
         if (!size) return false;
-        const auto begin = entry.address & ~std::uint64_t{4095};
-        const auto end = (entry.address + entry.size + 4095) & ~std::uint64_t{4095};
+        constexpr std::uint64_t page_mask = TRACKER_BYTES_PER_PAGE - 1;
+        const auto begin = entry.address & ~page_mask;
+        const auto end = (entry.address + entry.size + page_mask) & ~page_mask;
         return address < end && begin < address + size;
     }
     static constexpr std::uint64_t MaxBytes = 64ull << 20;

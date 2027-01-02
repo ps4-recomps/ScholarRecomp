@@ -250,11 +250,13 @@ public:
         return gpu_id;
     }
 
-#if defined(__linux__) || defined(_WIN32)
     u32 GetGpuCommandProcessorThreadId() {
+#if defined(__linux__) || defined(_WIN32)
         return gpu_tid;
-    }
+#else
+        return 0;
 #endif
+    }
 
 private:
     struct Task {

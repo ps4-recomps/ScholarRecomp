@@ -548,6 +548,12 @@ private:
     std::deque<std::pair<u64, std::shared_ptr<const void>>> pipe_keepalive;
     std::unique_ptr<DrawPipe> draw_pipe;
     std::unique_ptr<VisibilityTests> visibility;
+    // Fallback zeroed descriptors when VK_EXT_robustness2 nullDescriptor is unavailable (e.g. MoltenVK).
+    vk::Buffer null_buffer{};
+    VmaAllocation null_buffer_alloc{};
+    vk::Image null_image{};
+    VmaAllocation null_image_alloc{};
+    vk::ImageView null_image_view{};
 };
 
 } // namespace Vulkan

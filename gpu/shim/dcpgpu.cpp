@@ -200,6 +200,11 @@ extern "C" int dcpgpu_init(const DcpGpuConfig* config) {
     Core::Emulator::FillElfInfo(*config);
     const std::string title = config->title ? config->title : "Dark Souls II: Scholar of the First Sin";
     const s32 width = config->width, height = config->height;
+#ifdef __APPLE__
+    // Cocoa/AppKit requires SDL window creation and event polling on the process main thread (Thread 0).
+    g_window = new Frontend::WindowSDL(width, height, title.c_str());
+    g_window_ready = true;
+#else
     g_window_thread = std::thread([title, width, height] {
         Common::SetCurrentThreadName("dcp:window");
         auto* window = new Frontend::WindowSDL(width, height, title.c_str());
@@ -221,11 +226,24 @@ extern "C" int dcpgpu_init(const DcpGpuConfig* config) {
         std::unique_lock lock{g_window_mutex};
         g_window_cv.wait(lock, [] { return g_window_ready; });
     }
+#endif
     Core::Loader::SymbolsResolver resolver;
     // GnmDriver creates the presenter that the VideoOut present thread uses.
     Libraries::GnmDriver::RegisterLib(&resolver);
     Libraries::VideoOut::RegisterLib(&resolver);
     return 0;
+}
+
+extern "C" void dcpgpu_run_window_loop(void) {
+#ifdef __APPLE__
+    if (!g_window) return;
+    while (g_window->PollEvents()) {
+        SDL_Delay(2);
+    }
+    LOG_INFO(Frontend, "Window closed by user");
+    runtime_log_flush();
+    std::_Exit(0);
+#endif
 }
 
 namespace Libraries::Kernel { void StartKernelService(); }

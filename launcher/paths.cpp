@@ -10,6 +10,9 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 #include <cstdlib>
@@ -89,6 +92,34 @@ bool ExecutableDirectory(fs::path& dir) {
     }
     dir = fs::path(module.substr(0, length)).parent_path();
     return true;
+}
+#elif defined(__APPLE__)
+bool ExecutableDirectory(fs::path& dir) {
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size == 0) return false;
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) return false;
+    std::error_code ec;
+    const fs::path exe = fs::weakly_canonical(PathFromUtf8(buf.c_str()), ec);
+    if (ec || !exe.has_parent_path()) return false;
+    dir = exe.parent_path();
+    return true;
+}
+
+fs::path PortableRoot(const fs::path& exe_dir) {
+    if (const char* given = std::getenv("DCP_PORTABLE_DIR"); given && *given) {
+        return PathFromUtf8(given);
+    }
+    // Inside ScholarRecomp.app/Contents/MacOS: keep user data in ~/Library/Application Support/ScholarRecomp
+    // so the signed .app bundle stays clean and read-only.
+    if (exe_dir.filename() == "MacOS" && exe_dir.parent_path().filename() == "Contents") {
+        const char* home = std::getenv("HOME");
+        if (home && *home) {
+            return fs::path(home) / "Library" / "Application Support" / "ScholarRecomp";
+        }
+    }
+    return exe_dir;
 }
 #else
 bool ExecutableDirectory(fs::path& dir) {

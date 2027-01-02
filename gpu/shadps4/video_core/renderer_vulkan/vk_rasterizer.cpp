@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include <vk_mem_alloc.h>
 #include "video_core/renderer_vulkan/vk_visibility.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "dcp_settings.h"
@@ -74,6 +75,73 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     }
     memory->SetRasterizer(this);
 
+    if (!instance.IsNullDescriptorSupported()) {
+        const VkBufferCreateInfo bci = {
+            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = 4096,
+            .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        };
+        const VmaAllocationCreateInfo baci = {
+            .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                     VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .usage = VMA_MEMORY_USAGE_AUTO,
+        };
+        VkBuffer raw_buf = VK_NULL_HANDLE;
+        VmaAllocationInfo binfo{};
+        if (vmaCreateBuffer(instance.GetAllocator(), &bci, &baci, &raw_buf, &null_buffer_alloc, &binfo) == VK_SUCCESS) {
+            null_buffer = raw_buf;
+            if (binfo.pMappedData) {
+                std::memset(binfo.pMappedData, 0, 4096);
+                vmaFlushAllocation(instance.GetAllocator(), null_buffer_alloc, 0, 4096);
+            }
+        }
+        const VkImageCreateInfo ici = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
+            .extent = {1, 1, 1},
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        const VmaAllocationCreateInfo iaci = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        VkImage raw_img = VK_NULL_HANDLE;
+        if (vmaCreateImage(instance.GetAllocator(), &ici, &iaci, &raw_img, &null_image_alloc, nullptr) == VK_SUCCESS) {
+            null_image = raw_img;
+            const vk::ImageViewCreateInfo vci = {
+                .image = null_image,
+                .viewType = vk::ImageViewType::e2D,
+                .format = vk::Format::eR8G8B8A8Unorm,
+                .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+            };
+            if (auto [res, view] = instance.GetDevice().createImageView(vci); res == vk::Result::eSuccess) {
+                null_image_view = view;
+            }
+            scheduler.Record([img = null_image](vk::CommandBuffer cmdbuf) {
+                const vk::ImageMemoryBarrier2 barrier = {
+                    .srcStageMask = vk::PipelineStageFlagBits2::eTopOfPipe,
+                    .srcAccessMask = vk::AccessFlagBits2::eNone,
+                    .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+                    .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                    .oldLayout = vk::ImageLayout::eUndefined,
+                    .newLayout = vk::ImageLayout::eGeneral,
+                    .image = img,
+                    .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+                };
+                const vk::DependencyInfo dep = {.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier};
+                cmdbuf.pipelineBarrier2(dep);
+                const vk::ClearColorValue zero{std::array<float, 4>{0.f, 0.f, 0.f, 0.f}};
+                const vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                cmdbuf.clearColorImage(img, vk::ImageLayout::eGeneral, zero, range);
+            });
+        }
+    }
+
     GpuProfiler::Init(instance, scheduler);
     if (VisibilityTests::Wanted()) {
         visibility = std::make_unique<VisibilityTests>(instance, scheduler);
@@ -90,7 +158,17 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     });
 }
 
-Rasterizer::~Rasterizer() = default;
+Rasterizer::~Rasterizer() {
+    if (null_image_view) {
+        instance.GetDevice().destroyImageView(null_image_view);
+    }
+    if (null_image) {
+        vmaDestroyImage(instance.GetAllocator(), null_image, null_image_alloc);
+    }
+    if (null_buffer) {
+        vmaDestroyBuffer(instance.GetAllocator(), null_buffer, null_buffer_alloc);
+    }
+}
 
 void Rasterizer::SyncSceneResolution() {
     if (scene_preset_env_locked || !scene_targets) {
@@ -1821,7 +1899,7 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
             host_offsets.push_back(host_buffer_info->offset + buffer.base_address -
                                    host_buffer_info->base_address);
         } else {
-            host_buffers.emplace_back(VK_NULL_HANDLE);
+            host_buffers.emplace_back(null_buffer ? null_buffer : vk::Buffer{VK_NULL_HANDLE});
             host_offsets.push_back(0);
         }
         host_sizes.push_back(buffer.GetSize());
@@ -2096,7 +2174,11 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 // Permutations compiled without enabled planes never read the buffer, so the
                 // declared binding is satisfied with a null descriptor instead of a copy.
                 if (Regs().clipper_control.user_clip_plane_enable == 0) {
-                    buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
+                    if (null_buffer) {
+                        buffer_infos.emplace_back(null_buffer, 0, 4096);
+                    } else {
+                        buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
+                    }
                 } else {
                     auto& vk_buffer = buffer_cache.GetStreamBuffer();
                     std::array<float, AmdGpu::NUM_CLIP_PLANES * 4> planes{};
@@ -2170,7 +2252,11 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
             if (patched_stream) {
                 // Already bound patched stream-buffer slice above.
             } else if (vsharp.base_address == 0 || vsharp.GetSize() == 0) {
-                buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
+                if (null_buffer) {
+                    buffer_infos.emplace_back(null_buffer, 0, 4096);
+                } else {
+                    buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
+                }
             } else {
                 const u64 size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());
                 if (size != vsharp.GetSize()) {
@@ -2405,7 +2491,8 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         const auto& desc = *desc_ptr;
         bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
         if (!image_id) {
-            image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
+            image_infos.emplace_back(VK_NULL_HANDLE, null_image_view ? null_image_view : vk::ImageView{VK_NULL_HANDLE},
+                                     vk::ImageLayout::eGeneral);
         } else {
             if (auto& old_image = texture_cache.GetImage(image_id);
                 old_image.binding.needs_rebind) {
@@ -2667,7 +2754,8 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
     for (u32 i = 0; i < count; ++i) {
         const auto& entry = set.entries[i];
         if (!entry.id) {
-            image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
+            image_infos.emplace_back(VK_NULL_HANDLE, null_image_view ? null_image_view : vk::ImageView{VK_NULL_HANDLE},
+                                     vk::ImageLayout::eGeneral);
             continue;
         }
         texture_cache.MarkFound(entry.id);
@@ -3026,6 +3114,36 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
     target_scale = {1.0f, 1.0f};
     if (state.num_layers == std::numeric_limits<u16>::max()) {
         state.num_layers = 1;
+    }
+    if (state.width == instance.GetMaxFramebufferWidth() &&
+        state.height == instance.GetMaxFramebufferHeight()) {
+        // Attachment-less render pass (0 color, 0 depth): clamp renderArea to the active
+        // scissor rather than maxFramebufferWidth/Height (32768x32768 on MoltenVK/Metal TBDR,
+        // where a 32Kx32K attachment-less pass bins 1B pixels and burns ~65 ms/frame).
+        u32 sc_w = regs.screen_scissor.bottom_right_x;
+        u32 sc_h = regs.screen_scissor.bottom_right_y;
+        if (regs.window_scissor.bottom_right_x > 0 &&
+            (sc_w == 0 || regs.window_scissor.bottom_right_x < sc_w)) {
+            sc_w = regs.window_scissor.bottom_right_x;
+        }
+        if (regs.window_scissor.bottom_right_y > 0 &&
+            (sc_h == 0 || regs.window_scissor.bottom_right_y < sc_h)) {
+            sc_h = regs.window_scissor.bottom_right_y;
+        }
+        if (regs.mode_control.vport_scissor_enable) {
+            if (regs.viewport_scissors[0].bottom_right_x > 0 &&
+                (sc_w == 0 || regs.viewport_scissors[0].bottom_right_x < sc_w)) {
+                sc_w = regs.viewport_scissors[0].bottom_right_x;
+            }
+            if (regs.viewport_scissors[0].bottom_right_y > 0 &&
+                (sc_h == 0 || regs.viewport_scissors[0].bottom_right_y < sc_h)) {
+                sc_h = regs.viewport_scissors[0].bottom_right_y;
+            }
+        }
+        state.width = std::clamp<u32>(sc_w && sc_w <= 2048u ? sc_w : 1920u, 1u,
+                                      instance.GetMaxFramebufferWidth());
+        state.height = std::clamp<u32>(sc_h && sc_h <= 2048u ? sc_h : 1080u, 1u,
+                                       instance.GetMaxFramebufferHeight());
     }
 
     if (reduced) {

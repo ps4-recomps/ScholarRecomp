@@ -12,7 +12,7 @@ typedef struct {
     size_t size;
 } InvaderFile;
 
-#if defined(DCP_AOT_BACKEND) && !defined(DCP_ANDROID_APK)
+#if defined(DCP_AOT_BACKEND) && !defined(DCP_ANDROID_APK) && !defined(DCP_AOT_LAUNCHER)
 static inline InvaderFile invader_open(const char* path) {
     (void)path;
     return (InvaderFile){0};

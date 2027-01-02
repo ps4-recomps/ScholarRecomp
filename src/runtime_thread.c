@@ -78,7 +78,7 @@ static uint64_t tls_filesz, tls_memsz, tls_align=16;
 static size_t created, joined_count, exited;
 /* Broadcast under the lock when a thread finishes (scePthreadCancel waits on it). winpthreads
  * condition variables accept only CLOCK_REALTIME, as in runtime_sema.c. */
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 #define FINISHED_CLOCK CLOCK_REALTIME
 #else
 #define FINISHED_CLOCK CLOCK_MONOTONIC
@@ -88,7 +88,9 @@ static pthread_once_t finished_cond_once=PTHREAD_ONCE_INIT;
 static void finished_cond_init(void) {
     pthread_condattr_t attr;
     pthread_condattr_init(&attr);
+#if !defined(__APPLE__)
     pthread_condattr_setclock(&attr,FINISHED_CLOCK);
+#endif
     pthread_cond_init(&finished_cond,&attr);
     pthread_condattr_destroy(&attr);
 }
@@ -326,7 +328,11 @@ static ABI int32_t attr_set_guard(ThreadAttr **slot,uint64_t size) {
 static void set_host_name(const char *name) {
     char host[16]={0};
     memcpy(host,name,strnlen(name,sizeof(host)-1));
+#ifdef __APPLE__
+    pthread_setname_np(host);
+#else
     pthread_setname_np(pthread_self(),host);
+#endif
 }
 #ifdef _WIN32
 #define exit_setjmp(t) dcp_setjmp((t)->exit_jump)

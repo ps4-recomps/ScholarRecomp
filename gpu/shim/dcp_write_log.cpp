@@ -9,6 +9,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #undef near
+#elif defined(__APPLE__)
+#include <pthread.h>
+#include <sys/ucontext.h>
+#include <unistd.h>
 #else
 #include <ucontext.h>
 #include <unistd.h>
@@ -74,7 +78,15 @@ void Note(std::uint64_t address, const void* data, std::uint64_t size, Source so
 }
 
 void Record(std::uint64_t address, const void* data, std::uint64_t size, Source source) {
+#ifdef __APPLE__
+    static thread_local const std::uint32_t tid = [] {
+        std::uint64_t id = 0;
+        pthread_threadid_np(nullptr, &id);
+        return static_cast<std::uint32_t>(id);
+    }();
+#else
     static thread_local const std::uint32_t tid = static_cast<std::uint32_t>(gettid());
+#endif
     Entry e{address, size, 0, ReadTsc(), source, tid};
     std::memcpy(&e.first, data, size < 8 ? size : 8);
     Push(ring, head, e);
@@ -106,6 +118,13 @@ extern "C" void dcpgpu_dump_guest_writes(void* ucontext) {
     // The loader passes EXCEPTION_POINTERS (see signal_context.cpp).
     const CONTEXT* c = static_cast<const EXCEPTION_POINTERS*>(ucontext)->ContextRecord;
     const std::uint64_t regs[] = {c->Rax, c->Rbx, c->Rcx, c->Rdx, c->Rsi, c->Rdi, c->R14, c->R15};
+#elif defined(__aarch64__) && defined(__APPLE__)
+    const auto* uc = static_cast<const ucontext_t*>(ucontext);
+    const auto* r = uc->uc_mcontext->__ss.__x;
+    const std::uint64_t regs[] = {std::uint64_t(r[0]),  std::uint64_t(r[3]),
+                                  std::uint64_t(r[1]),  std::uint64_t(r[2]),
+                                  std::uint64_t(r[6]),  std::uint64_t(r[7]),
+                                  std::uint64_t(r[14]), std::uint64_t(r[15])};
 #elif defined(__aarch64__) && defined(__linux__)
     const auto* uc = static_cast<const ucontext_t*>(ucontext);
     const auto* r = uc->uc_mcontext.regs;

@@ -96,7 +96,21 @@ static int32_t acquire(Rwlock **handle, enum Operation op, const GuestTime *time
         if (!time || time->nanoseconds<0 || time->nanoseconds>=1000000000) e=EINVAL;
         else {
             struct timespec deadline={.tv_sec=(time_t)time->seconds,.tv_nsec=(long)time->nanoseconds};
+#ifdef __APPLE__
+            while (e==EBUSY) {
+                struct timespec now;
+                clock_gettime(CLOCK_REALTIME,&now);
+                if (now.tv_sec>deadline.tv_sec || (now.tv_sec==deadline.tv_sec && now.tv_nsec>=deadline.tv_nsec)) {
+                    e=ETIMEDOUT;
+                    break;
+                }
+                struct timespec nap={0,100000};
+                nanosleep(&nap,NULL);
+                e=writer ? pthread_rwlock_trywrlock(&r->native) : pthread_rwlock_tryrdlock(&r->native);
+            }
+#else
             e=writer ? pthread_rwlock_timedwrlock(&r->native,&deadline) : pthread_rwlock_timedrdlock(&r->native,&deadline);
+#endif
         }
     }
     pthread_mutex_lock(&registry_lock);

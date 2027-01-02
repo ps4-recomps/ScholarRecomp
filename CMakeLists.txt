@@ -1,12 +1,16 @@
 cmake_minimum_required(VERSION 3.24)
-project(ds2_sotfs_port LANGUAGES C CXX)
-set(DCP_PORT_VERSION "0.2.1")
+project(ds2_sotfs_port LANGUAGES C CXX ASM)
+set(DCP_PORT_VERSION "0.3.0")
 
 if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1) on Windows, tools/build.sh on Linux.")
+    message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1) on Windows, tools/build.sh on Linux, tools/build-macos-arm64.sh on macOS.")
 endif()
-if (NOT WIN32 AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"))
-    message(FATAL_ERROR "Supported targets: Windows x64 and Linux x86_64.")
+set(DCP_IS_MACOS_ARM64 FALSE)
+if (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    set(DCP_IS_MACOS_ARM64 TRUE)
+endif()
+if (NOT WIN32 AND NOT DCP_IS_MACOS_ARM64 AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"))
+    message(FATAL_ERROR "Supported targets: Windows x64, Linux x86_64, and macOS arm64.")
 endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -21,7 +25,7 @@ if (NOT CMAKE_BUILD_TYPE)
 endif()
 # Repository paths in __FILE__ and std::source_location stay out of the binary; debug info keeps them.
 add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=>")
-if (NOT WIN32)
+if (NOT WIN32 AND NOT APPLE)
     # Non-PIE: the heap handed to the guest (thread handles, TLS) must stay below 1 TiB (loader.c).
     set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fno-pie>")
@@ -40,7 +44,16 @@ find_package(Freetype REQUIRED)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 # Zydis (also used by the video core): decoding guest code for red-zone protection (src/redzone.c).
+find_package(Zycore CONFIG QUIET)
 find_package(Zydis REQUIRED)
+if (APPLE)
+    if (EXISTS "/opt/homebrew/lib")
+        link_directories("/opt/homebrew/lib")
+    endif()
+    if (EXISTS "/usr/local/lib")
+        link_directories("/usr/local/lib")
+    endif()
+endif()
 
 set(ORBIS_COMMON_DIR ${CMAKE_SOURCE_DIR}/third_party/orbis-common)
 set(ORBIS_COMMON_INCLUDES
@@ -97,10 +110,24 @@ if (WIN32)
     set_source_files_properties(src/ds2-loader.rc PROPERTIES OBJECT_DEPENDS
         "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/ds2-loader.manifest;${CMAKE_BINARY_DIR}/generated/dcp_version.h")
     set(DCP_PLATFORM_SOURCES ${ORBIS_COMMON_DIR}/pal/src/compat_win.c src/runtime_log.c ${ORBIS_COMMON_DIR}/pal/src/redzone.c src/ds2-loader.rc)
+elseif (DCP_IS_MACOS_ARM64)
+    set(DCP_PLATFORM_SOURCES ${ORBIS_COMMON_DIR}/pal/src/compat_macos.c src/runtime_log_posix.c)
 else()
     set(DCP_PLATFORM_SOURCES src/runtime_log_posix.c)
 endif()
-add_executable(ds2-loader src/loader.c src/guest_hook.c src/runtime_ds2.c ${DCP_RUNTIME_SOURCES} ${DCP_PLATFORM_SOURCES})
+if (DCP_IS_MACOS_ARM64)
+    add_executable(ds2-loader
+        src/loader_aot.c
+        recomp/runtime/aot_runtime.c
+        recomp/runtime/aot_trampoline.S
+        src/runtime_ds2.c
+        ${DCP_RUNTIME_SOURCES}
+        ${DCP_PLATFORM_SOURCES})
+    target_compile_definitions(ds2-loader PRIVATE DCP_AOT_BACKEND=1 DCP_AOT_DYNAMIC=1 DCP_AOT_LAUNCHER=1)
+    target_include_directories(ds2-loader PRIVATE recomp/runtime)
+else()
+    add_executable(ds2-loader src/loader.c src/guest_hook.c src/runtime_ds2.c ${DCP_RUNTIME_SOURCES} ${DCP_PLATFORM_SOURCES})
+endif()
 set_target_properties(ds2-loader PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 # LibAtrac9 (MIT; fetched by tools/build.ps1, gpu/deps.txt): ATRAC9 decoding for libSceAjm (runtime_ajm.c).
 file(GLOB DCP_ATRAC9_SOURCES ${CMAKE_SOURCE_DIR}/third_party/LibAtrac9/C/src/*.c)
@@ -118,6 +145,8 @@ if (WIN32)
     # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
     target_link_options(ds2-loader PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
     target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype Zydis::Zydis ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
+elseif (APPLE)
+    target_link_libraries(ds2-loader PRIVATE dcp_launcher dcpgpu SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS} m)
 else()
     # -rdynamic: fault reports name host symbols (dladdr).
     target_link_options(ds2-loader PRIVATE -rdynamic)
@@ -144,7 +173,14 @@ target_link_libraries(ds2-invader-tests PRIVATE ZLIB::ZLIB Threads::Threads)
 # Focused tests of the text dialog and the system font set through the import resolver (tools/test.ps1,
 # tools/build.sh --test); not part of the default build.
 add_executable(dcp-text-tests EXCLUDE_FROM_ALL tests/text_tests.c ${DCP_RUNTIME_SOURCES}
-    $<$<BOOL:${WIN32}>:${ORBIS_COMMON_DIR}/pal/src/compat_win.c src/runtime_log.c> $<$<NOT:$<BOOL:${WIN32}>>:src/runtime_log_posix.c>)
+    $<$<BOOL:${WIN32}>:${ORBIS_COMMON_DIR}/pal/src/compat_win.c src/runtime_log.c>
+    $<$<BOOL:${APPLE}>:${ORBIS_COMMON_DIR}/pal/src/compat_macos.c src/runtime_log_posix.c>
+    $<$<AND:$<NOT:$<BOOL:${WIN32}>>,$<NOT:$<BOOL:${APPLE}>>>:src/runtime_log_posix.c>)
+if (DCP_IS_MACOS_ARM64)
+    target_sources(dcp-text-tests PRIVATE recomp/runtime/aot_runtime.c recomp/runtime/aot_trampoline.S)
+    target_compile_definitions(dcp-text-tests PRIVATE DCP_AOT_BACKEND=1 DCP_AOT_LAUNCHER=1)
+    target_include_directories(dcp-text-tests PRIVATE recomp/runtime)
+endif()
 set_target_properties(dcp-text-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(dcp-text-tests PRIVATE ${CMAKE_SOURCE_DIR} src launcher ${CMAKE_BINARY_DIR}/generated ${ORBIS_COMMON_INCLUDES})
 target_compile_definitions(dcp-text-tests PRIVATE DCP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -198,7 +234,7 @@ if (WIN32)
     target_link_options(dcp-memory-tests PRIVATE -Wl,--disable-high-entropy-va)
 endif()
 
-if (NOT WIN32)
+if (NOT WIN32 AND NOT APPLE)
     # Focused tests of the memory and fiber layers (tools/build.sh --test); not part of the default build.
     add_executable(dcp-runtime-tests EXCLUDE_FROM_ALL tests/runtime_tests.c src/runtime_memory.c src/runtime_fiber.c src/runtime_thread.c)
     target_include_directories(dcp-runtime-tests PRIVATE src ${ORBIS_COMMON_INCLUDES})

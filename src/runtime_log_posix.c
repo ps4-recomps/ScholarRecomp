@@ -103,11 +103,21 @@ int runtime_log_start(const char *dir, const char *file, char *path, size_t size
     if (!runtime_log_create(dir, file, path, size, &created)) return 0;
     log_fd = (int)(intptr_t)created;
     int pipes[2];
+#ifdef __APPLE__
+    if (pipe(pipes)) {
+        close(log_fd);
+        log_fd = -1;
+        return 0;
+    }
+    fcntl(pipes[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pipes[1], F_SETFD, FD_CLOEXEC);
+#else
     if (pipe2(pipes, O_CLOEXEC)) {
         close(log_fd);
         log_fd = -1;
         return 0;
     }
+#endif
     fflush(NULL);
     echo_target = dup(1);
     const int saved_error = dup(2);
